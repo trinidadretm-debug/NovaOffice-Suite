@@ -32,7 +32,12 @@ public partial class App : Application
         base.OnStartup(e);
 
         // 1) Una sola instancia: si ya hay una abierta, se le pasan los archivos y salimos.
-        _singleInstance = new SingleInstance("NovaOffice.Suite");
+        // Con otra carpeta de datos (NOVAOFFICE_DATA_DIR, pruebas) no se comparte recuperación: es otra instancia.
+        var appId = "NovaOffice.Suite";
+        if (Environment.GetEnvironmentVariable("NOVAOFFICE_DATA_DIR") is { Length: > 0 } customData)
+            appId += "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(customData).ToUpperInvariant())))[..10];
+        _singleInstance = new SingleInstance(appId);
         if (!_singleInstance.IsFirstInstance)
         {
             if (!_singleInstance.SendToFirstInstance(e.Args))

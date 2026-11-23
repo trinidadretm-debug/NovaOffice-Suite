@@ -1,6 +1,12 @@
 {
   "_LanguageName": "Español",
   "App_Title": "NovaOffice Suite",
+  "Action_Save": "Guardar",
+  "Tip_Undo": "Deshacer el último cambio (Ctrl+Z)",
+  "Tip_Redo": "Rehacer lo deshecho (Ctrl+Y)",
+  "Status_SavedTo": "Guardado: {0}",
+  "Tip_Save": "Guardar el documento en el equipo (Ctrl+S)",
+  "Tip_SaveAs": "Guardar como… elegir carpeta, nombre y formato (F12)",
   "Nav_Home": "Inicio",
   "Nav_Open": "Abrir…",
   "Nav_Recovered": "Recuperados",

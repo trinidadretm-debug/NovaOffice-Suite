@@ -59,6 +59,26 @@ public sealed partial class MainViewModel : ObservableObject
 
     public ObservableCollection<TabViewModel> Tabs { get; } = new();
 
+    // ───────────────────────────── Aviso de guardado ─────────────────────────────
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSaveNotice))]
+    private string _saveNotice = "";
+    [ObservableProperty] private string _saveNoticePath = "";
+    public bool HasSaveNotice => SaveNotice.Length > 0;
+    private DispatcherTimer? _saveNoticeTimer;
+
+    /// <summary>Confirma en la barra de estado dónde quedó guardado el documento (desaparece sola).</summary>
+    private void ShowSaveNotice(string path)
+    {
+        SaveNotice = "✓ " + L.Format("Status_SavedTo", Path.GetFileName(path));
+        SaveNoticePath = path;
+        _saveNoticeTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background,
+            (_, _) => { SaveNotice = ""; _saveNoticeTimer!.Stop(); }, Application.Current.Dispatcher);
+        _saveNoticeTimer.Stop();
+        _saveNoticeTimer.Start();
+    }
+
     // ───────────────────────────── Asistente de IA ─────────────────────────────
 
     public AssistantViewModel Assistant { get; }
@@ -291,6 +311,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             await _core.SaveDocumentAsync(tab.Document, path);
+            ShowSaveNotice(path);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -1,6 +1,12 @@
 {
   "_LanguageName": "English",
   "App_Title": "NovaOffice Suite",
+  "Action_Save": "Save",
+  "Tip_Undo": "Undo the last change (Ctrl+Z)",
+  "Tip_Redo": "Redo (Ctrl+Y)",
+  "Status_SavedTo": "Saved: {0}",
+  "Tip_Save": "Save the document to this computer (Ctrl+S)",
+  "Tip_SaveAs": "Save as… choose folder, name and format (F12)",
   "Nav_Home": "Home",
   "Nav_Open": "Open…",
   "Nav_Recovered": "Recovered",
