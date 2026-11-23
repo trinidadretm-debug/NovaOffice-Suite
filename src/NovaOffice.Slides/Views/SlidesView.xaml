@@ -1,0 +1,778 @@
+<UserControl x:Class="NovaOffice.Slides.Views.SlidesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:NovaOffice.Slides.ViewModels"
+             xmlns:v="clr-namespace:NovaOffice.Slides.Views"
+             xmlns:ui="clr-namespace:NovaOffice.UI.Ribbon;assembly=NovaOffice.UI"
+             FontFamily="Segoe UI" FontSize="12">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/NovaOffice.UI;component/Ribbon/RibbonStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <SolidColorBrush x:Key="Module.Accent" Color="#C43E1C"/>
+            <SolidColorBrush x:Key="Module.AccentSoft" Color="#26C43E1C"/>
+            <v:EqualsConverter x:Key="Eq"/>
+            <v:BoolToVisibilityConverter x:Key="BoolVis"/>
+            <v:BoolToVisibilityConverter x:Key="NotBoolVis" Invert="True"/>
+
+            <DataTemplate x:Key="ColorOptionTemplate">
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="16" Height="16" CornerRadius="3" Background="{Binding Brush}" BorderBrush="#40000000" BorderThickness="1"/>
+                    <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DataTemplate>
+
+            <!-- Menús de colores: cada uno ejecuta su comando con el color elegido -->
+            <Style x:Key="FontColorItem" TargetType="MenuItem">
+                <Setter Property="Command" Value="{Binding DataContext.FontColorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <Setter Property="CommandParameter" Value="{Binding}"/>
+            </Style>
+            <Style x:Key="FillItem" TargetType="MenuItem">
+                <Setter Property="Command" Value="{Binding DataContext.ShapeFillCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <Setter Property="CommandParameter" Value="{Binding}"/>
+            </Style>
+            <Style x:Key="OutlineItem" TargetType="MenuItem">
+                <Setter Property="Command" Value="{Binding DataContext.ShapeOutlineCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <Setter Property="CommandParameter" Value="{Binding}"/>
+            </Style>
+            <Style x:Key="BackgroundItem" TargetType="MenuItem">
+                <Setter Property="Command" Value="{Binding DataContext.BackgroundColorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <Setter Property="CommandParameter" Value="{Binding}"/>
+            </Style>
+            <Style x:Key="ShapeItem" TargetType="MenuItem">
+                <Setter Property="Command" Value="{Binding DataContext.InsertShapeKindCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <Setter Property="CommandParameter" Value="{Binding Id}"/>
+                <Setter Property="Header" Value="{Binding Name}"/>
+                <Setter Property="Icon">
+                    <Setter.Value>
+                        <Path Data="{Binding Icon}" Stroke="#C43E1C" StrokeThickness="1.2" Fill="#33C43E1C" Width="16" Height="16" Stretch="None"/>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <ContextMenu x:Key="LayoutMenu" x:Shared="False">
+                <MenuItem Header="Diapositiva de título" Command="{Binding ChangeLayoutCommand}" CommandParameter="Title"/>
+                <MenuItem Header="Título y objetos" Command="{Binding ChangeLayoutCommand}" CommandParameter="TitleAndContent"/>
+                <MenuItem Header="Encabezado de sección" Command="{Binding ChangeLayoutCommand}" CommandParameter="SectionHeader"/>
+                <MenuItem Header="Dos objetos" Command="{Binding ChangeLayoutCommand}" CommandParameter="TwoContent"/>
+                <MenuItem Header="Comparación" Command="{Binding ChangeLayoutCommand}" CommandParameter="Comparison"/>
+                <MenuItem Header="Sólo el título" Command="{Binding ChangeLayoutCommand}" CommandParameter="TitleOnly"/>
+                <MenuItem Header="En blanco" Command="{Binding ChangeLayoutCommand}" CommandParameter="Blank"/>
+            </ContextMenu>
+            <ContextMenu x:Key="NewSlideMenu" x:Shared="False">
+                <MenuItem Header="Diapositiva de título" Command="{Binding NewSlideCommand}" CommandParameter="Title"/>
+                <MenuItem Header="Título y objetos" Command="{Binding NewSlideCommand}" CommandParameter="TitleAndContent"/>
+                <MenuItem Header="Encabezado de sección" Command="{Binding NewSlideCommand}" CommandParameter="SectionHeader"/>
+                <MenuItem Header="Dos objetos" Command="{Binding NewSlideCommand}" CommandParameter="TwoContent"/>
+                <MenuItem Header="Comparación" Command="{Binding NewSlideCommand}" CommandParameter="Comparison"/>
+                <MenuItem Header="Sólo el título" Command="{Binding NewSlideCommand}" CommandParameter="TitleOnly"/>
+                <MenuItem Header="En blanco" Command="{Binding NewSlideCommand}" CommandParameter="Blank"/>
+                <Separator/>
+                <MenuItem Header="Duplicar la diapositiva actual" Command="{Binding DuplicateSlideCommand}"/>
+            </ContextMenu>
+            <ContextMenu x:Key="ShapesMenu" x:Shared="False" ItemsSource="{x:Static vm:SlidesViewModel.ShapeGallery}" ItemContainerStyle="{StaticResource ShapeItem}"/>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition/>
+        </Grid.RowDefinitions>
+
+        <!-- ═══════════════════════════ Cinta ═══════════════════════════ -->
+        <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+            <TabControl x:Name="Ribbon" Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource R.Tab}">
+                <TabControl.Template>
+                    <ControlTemplate TargetType="TabControl">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" IsItemsHost="True" Margin="6,2,0,0"/>
+                            <Border MinHeight="96" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="4,4,4,0">
+                                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                    <ContentPresenter ContentSource="SelectedContent"/>
+                                </ScrollViewer>
+                            </Border>
+                        </DockPanel>
+                    </ControlTemplate>
+                </TabControl.Template>
+
+                <!-- ─────────── Inicio ─────────── -->
+                <TabItem Header="Inicio">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Portapapeles" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE77F;" Content="Pegar" Command="{Binding PasteCommand}" ToolTip="Pegar (Ctrl+V)"/>
+                                <StackPanel>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8C6;" Content="Cortar" Command="{Binding CopyCommand}" CommandParameter="cut" ToolTip="Cortar (Ctrl+X)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8C8;" Content="Copiar" Command="{Binding CopyCommand}" ToolTip="Copiar (Ctrl+C)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xF413;" Content="Duplicar" Command="{Binding DuplicateObjectsCommand}" ToolTip="Duplicar (Ctrl+D)"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+
+                        <HeaderedContentControl Header="Diapositivas" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE710;" Content="Nueva&#x0a;diapositiva ▾" ui:RibbonProps.OpensMenu="True" ContextMenu="{StaticResource NewSlideMenu}" ToolTip="Nueva diapositiva (Ctrl+M)"/>
+                                <StackPanel>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8A9;" Content="Diseño ▾" ui:RibbonProps.OpensMenu="True" ContextMenu="{StaticResource LayoutMenu}"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE72C;" Content="Restablecer" Command="{Binding ResetSlideCommand}" ToolTip="Devuelve los marcadores a la posición y el formato del diseño"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE74D;" Content="Eliminar" Command="{Binding DeleteSlideCommand}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+
+                        <HeaderedContentControl Header="Fuente" Style="{StaticResource R.Group}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <ComboBox Style="{StaticResource R.Combo}" Width="140" IsEditable="True" ItemsSource="{x:Static vm:SlidesViewModel.FontFamilies}"
+                                              Text="{Binding SelectedFont, UpdateSourceTrigger=LostFocus}">
+                                        <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                                    </ComboBox>
+                                    <ComboBox Style="{StaticResource R.Combo}" Width="52" IsEditable="True" ItemsSource="{x:Static vm:SlidesViewModel.FontSizes}"
+                                              Text="{Binding SelectedFontSize, UpdateSourceTrigger=PropertyChanged, Delay=600}"/>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding GrowFontCommand}" CommandParameter="1" ToolTip="Aumentar tamaño (Ctrl+])">
+                                        <Button.Tag><TextBlock Text="A▴" FontSize="13" FontWeight="SemiBold"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding GrowFontCommand}" CommandParameter="-1" ToolTip="Reducir tamaño (Ctrl+[)">
+                                        <Button.Tag><TextBlock Text="A▾" FontSize="11" FontWeight="SemiBold"/></Button.Tag>
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding BoldCommand}" ui:RibbonProps.IsActive="{Binding IsBold}" ToolTip="Negrita (Ctrl+B)">
+                                        <Button.Tag><TextBlock Text="N" FontWeight="Bold" FontSize="14" Width="14" TextAlignment="Center"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding ItalicCommand}" ui:RibbonProps.IsActive="{Binding IsItalic}" ToolTip="Cursiva (Ctrl+I)">
+                                        <Button.Tag><TextBlock Text="K" FontStyle="Italic" FontSize="14" FontFamily="Georgia" Width="14" TextAlignment="Center"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding UnderlineCommand}" ui:RibbonProps.IsActive="{Binding IsUnderline}" ToolTip="Subrayado (Ctrl+U)">
+                                        <Button.Tag><TextBlock Text="S" TextDecorations="Underline" FontSize="14" Width="14" TextAlignment="Center"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding StrikeCommand}" ToolTip="Tachado">
+                                        <Button.Tag><TextBlock Text="abc" TextDecorations="Strikethrough" FontSize="12"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" ui:RibbonProps.OpensMenu="True" ToolTip="Color de fuente">
+                                        <Button.Tag>
+                                            <StackPanel>
+                                                <TextBlock Text="A" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,-2,0,0"/>
+                                                <Border Height="3" Background="#C43E1C"/>
+                                            </StackPanel>
+                                        </Button.Tag>
+                                        <Button.ContextMenu>
+                                            <ContextMenu ItemsSource="{Binding ColorOptions}" ItemTemplate="{StaticResource ColorOptionTemplate}" ItemContainerStyle="{StaticResource FontColorItem}"/>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE894;" Command="{Binding ClearFormatCommand}" ToolTip="Borrar todo el formato"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+
+                        <HeaderedContentControl Header="Párrafo" Style="{StaticResource R.Group}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.Bullets}" Command="{Binding BulletsCommand}" CommandParameter="bullet" ToolTip="Viñetas"
+                                            ui:RibbonProps.IsActive="{Binding CurrentBullet, Converter={StaticResource Eq}, ConverterParameter=bullet}"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.Numbering}" Command="{Binding BulletsCommand}" CommandParameter="number" ToolTip="Numeración"
+                                            ui:RibbonProps.IsActive="{Binding CurrentBullet, Converter={StaticResource Eq}, ConverterParameter=number}"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.IndentOut}" Command="{Binding IndentCommand}" CommandParameter="-1" ToolTip="Disminuir nivel de lista (Mayús+Tab)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.IndentIn}" Command="{Binding IndentCommand}" CommandParameter="1" ToolTip="Aumentar nivel de lista (Tab)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.LineSpacing}" ui:RibbonProps.OpensMenu="True" ToolTip="Interlineado">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="1,0" Command="{Binding LineSpacingCommand}" CommandParameter="1"/>
+                                                <MenuItem Header="1,15" Command="{Binding LineSpacingCommand}" CommandParameter="1.15"/>
+                                                <MenuItem Header="1,5" Command="{Binding LineSpacingCommand}" CommandParameter="1.5"/>
+                                                <MenuItem Header="2,0" Command="{Binding LineSpacingCommand}" CommandParameter="2"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.AlignLeft}" Command="{Binding AlignCommand}" CommandParameter="left" ToolTip="Alinear a la izquierda (Ctrl+L)"
+                                            ui:RibbonProps.IsActive="{Binding CurrentAlign, Converter={StaticResource Eq}, ConverterParameter=left}"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.AlignCenter}" Command="{Binding AlignCommand}" CommandParameter="center" ToolTip="Centrar (Ctrl+E)"
+                                            ui:RibbonProps.IsActive="{Binding CurrentAlign, Converter={StaticResource Eq}, ConverterParameter=center}"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.AlignRight}" Command="{Binding AlignCommand}" CommandParameter="right" ToolTip="Alinear a la derecha (Ctrl+R)"
+                                            ui:RibbonProps.IsActive="{Binding CurrentAlign, Converter={StaticResource Eq}, ConverterParameter=right}"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.Justify}" Command="{Binding AlignCommand}" CommandParameter="justify" ToolTip="Justificar"
+                                            ui:RibbonProps.IsActive="{Binding CurrentAlign, Converter={StaticResource Eq}, ConverterParameter=justify}"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8D3;" ui:RibbonProps.OpensMenu="True" ToolTip="Alineación vertical del texto">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Superior" Command="{Binding VerticalAlignCommand}" CommandParameter="top"/>
+                                                <MenuItem Header="En el medio" Command="{Binding VerticalAlignCommand}" CommandParameter="middle"/>
+                                                <MenuItem Header="Inferior" Command="{Binding VerticalAlignCommand}" CommandParameter="bottom"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+
+                        <HeaderedContentControl Header="Dibujo" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Star}" Content="Formas ▾" ui:RibbonProps.OpensMenu="True" ContextMenu="{StaticResource ShapesMenu}"
+                                        ui:RibbonProps.IsActive="{Binding InsertingShape}"/>
+                                <StackPanel>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.Shading}" Content="Relleno ▾" ui:RibbonProps.OpensMenu="True">
+                                        <Button.ContextMenu>
+                                            <ContextMenu ItemsSource="{Binding FillOptions}" ItemTemplate="{StaticResource ColorOptionTemplate}" ItemContainerStyle="{StaticResource FillItem}"/>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE790;" Content="Contorno ▾" ui:RibbonProps.OpensMenu="True">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Sin contorno" Command="{Binding ShapeOutlineCommand}" CommandParameter="{x:Null}"/>
+                                                <MenuItem Header="Color" ItemsSource="{Binding ColorOptions}" ItemTemplate="{StaticResource ColorOptionTemplate}" ItemContainerStyle="{StaticResource OutlineItem}"/>
+                                                <Separator/>
+                                                <MenuItem Header="Grosor 1 pt" Command="{Binding OutlineWidthCommand}" CommandParameter="1"/>
+                                                <MenuItem Header="Grosor 2,25 pt" Command="{Binding OutlineWidthCommand}" CommandParameter="2.25"/>
+                                                <MenuItem Header="Grosor 4,5 pt" Command="{Binding OutlineWidthCommand}" CommandParameter="4.5"/>
+                                                <MenuItem Header="Grosor 6 pt" Command="{Binding OutlineWidthCommand}" CommandParameter="6"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8AB;" Content="Organizar ▾" ui:RibbonProps.OpensMenu="True">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Traer al frente" Command="{Binding ArrangeCommand}" CommandParameter="front"/>
+                                                <MenuItem Header="Enviar al fondo" Command="{Binding ArrangeCommand}" CommandParameter="back"/>
+                                                <MenuItem Header="Traer adelante" Command="{Binding ArrangeCommand}" CommandParameter="forward"/>
+                                                <MenuItem Header="Enviar atrás" Command="{Binding ArrangeCommand}" CommandParameter="backward"/>
+                                                <Separator/>
+                                                <MenuItem Header="Agrupar (Ctrl+G)" Command="{Binding ArrangeCommand}" CommandParameter="group"/>
+                                                <MenuItem Header="Desagrupar (Ctrl+Mayús+G)" Command="{Binding ArrangeCommand}" CommandParameter="ungroup"/>
+                                                <Separator/>
+                                                <MenuItem Header="Alinear a la izquierda" Command="{Binding ArrangeCommand}" CommandParameter="left"/>
+                                                <MenuItem Header="Centrar horizontalmente" Command="{Binding ArrangeCommand}" CommandParameter="hcenter"/>
+                                                <MenuItem Header="Alinear a la derecha" Command="{Binding ArrangeCommand}" CommandParameter="right"/>
+                                                <MenuItem Header="Alinear arriba" Command="{Binding ArrangeCommand}" CommandParameter="top"/>
+                                                <MenuItem Header="Centrar verticalmente" Command="{Binding ArrangeCommand}" CommandParameter="vmiddle"/>
+                                                <MenuItem Header="Alinear abajo" Command="{Binding ArrangeCommand}" CommandParameter="bottom"/>
+                                                <MenuItem Header="Distribuir horizontalmente" Command="{Binding ArrangeCommand}" CommandParameter="hdistribute"/>
+                                                <MenuItem Header="Distribuir verticalmente" Command="{Binding ArrangeCommand}" CommandParameter="vdistribute"/>
+                                                <Separator/>
+                                                <MenuItem Header="Girar 90° a la derecha" Command="{Binding ArrangeCommand}" CommandParameter="rotate90"/>
+                                                <MenuItem Header="Voltear horizontalmente" Command="{Binding ArrangeCommand}" CommandParameter="fliph"/>
+                                                <MenuItem Header="Voltear verticalmente" Command="{Binding ArrangeCommand}" CommandParameter="flipv"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+
+                        <HeaderedContentControl Header="Edición" Style="{StaticResource R.Group}">
+                            <StackPanel>
+                                <Button Style="{StaticResource R.Small}" Tag="&#xE721;" Content="Buscar" Command="{Binding FindReplaceCommand}" ToolTip="Ctrl+F"/>
+                                <Button Style="{StaticResource R.Small}" Tag="&#xE8AB;" Content="Reemplazar" Command="{Binding FindReplaceCommand}" CommandParameter="replace" ToolTip="Ctrl+H"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Insertar ─────────── -->
+                <TabItem Header="Insertar">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Diapositivas" Style="{StaticResource R.Group}">
+                            <Button Style="{StaticResource R.Large}" Tag="&#xE710;" Content="Nueva&#x0a;diapositiva ▾" ui:RibbonProps.OpensMenu="True" ContextMenu="{StaticResource NewSlideMenu}"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Tablas" Style="{StaticResource R.Group}">
+                            <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Table}" Content="Tabla" Command="{Binding InsertTableCommand}"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Imágenes" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xEB9F;" Content="Imágenes" Command="{Binding InsertPictureCommand}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE734;" Content="Iconos" Command="{Binding InsertIconCommand}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Ilustraciones" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Star}" Content="Formas ▾" ui:RibbonProps.OpensMenu="True" ContextMenu="{StaticResource ShapesMenu}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE9D9;" Content="Gráfico ▾" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Columnas" Command="{Binding InsertChartCommand}" CommandParameter="Column"/>
+                                            <MenuItem Header="Barras" Command="{Binding InsertChartCommand}" CommandParameter="Bar"/>
+                                            <MenuItem Header="Líneas" Command="{Binding InsertChartCommand}" CommandParameter="Line"/>
+                                            <MenuItem Header="Circular" Command="{Binding InsertChartCommand}" CommandParameter="Pie"/>
+                                            <MenuItem Header="Área" Command="{Binding InsertChartCommand}" CommandParameter="Area"/>
+                                            <MenuItem Header="Dispersión" Command="{Binding InsertChartCommand}" CommandParameter="Scatter"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Texto" Style="{StaticResource R.Group}">
+                            <Button Style="{StaticResource R.Large}" Tag="&#xE8D2;" Content="Cuadro&#x0a;de texto" Command="{Binding InsertShapeKindCommand}" CommandParameter="textbox"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Multimedia" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE714;" Content="Video" Command="{Binding InsertMediaCommand}" CommandParameter="video"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE767;" Content="Audio" Command="{Binding InsertMediaCommand}" CommandParameter="audio"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Diseño ─────────── -->
+                <TabItem Header="Diseño">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Temas" Style="{StaticResource R.Group}">
+                            <ItemsControl ItemsSource="{Binding Themes}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Command="{Binding DataContext.ApplyThemeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                                                ToolTip="{Binding Name}" Margin="2" Cursor="Hand" FocusVisualStyle="{x:Null}">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Bd" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1">
+                                                        <Border Width="96" Height="54" Background="{Binding Background}" CornerRadius="3" BorderBrush="#30000000" BorderThickness="1">
+                                                            <Grid Margin="6,4">
+                                                                <TextBlock Text="{Binding Name}" Foreground="{Binding Text}" FontFamily="{Binding Font}" FontSize="13" VerticalAlignment="Top"/>
+                                                                <ItemsControl ItemsSource="{Binding Accents}" VerticalAlignment="Bottom" HorizontalAlignment="Left">
+                                                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                                    <ItemsControl.ItemTemplate><DataTemplate><Border Width="16" Height="6" Background="{Binding}" Margin="0,0,2,0"/></DataTemplate></ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+                                                            </Grid>
+                                                        </Border>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="#C43E1C"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Personalizar" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Size}" Content="Tamaño de&#x0a;diapositiva ▾" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Panorámica (16:9)" Command="{Binding SlideSizeCommand}" CommandParameter="16:9"/>
+                                            <MenuItem Header="Estándar (4:3)" Command="{Binding SlideSizeCommand}" CommandParameter="4:3"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE771;" Content="Formato&#x0a;del fondo ▾" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Color de fondo" ItemsSource="{Binding ColorOptions}" ItemTemplate="{StaticResource ColorOptionTemplate}" ItemContainerStyle="{StaticResource BackgroundItem}"/>
+                                            <MenuItem Header="Restablecer fondo" Command="{Binding ResetBackgroundCommand}"/>
+                                            <Separator/>
+                                            <MenuItem Header="Más opciones (aplicar a todas)…" Command="{Binding BackgroundColorCommand}" CommandParameter="{x:Null}"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Transiciones ─────────── -->
+                <TabItem Header="Transiciones">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Vista previa" Style="{StaticResource R.Group}">
+                            <Button Style="{StaticResource R.Large}" Tag="&#xE768;" Content="Vista&#x0a;previa" Command="{Binding PreviewTransitionCommand}"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Transición a esta diapositiva" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE711;" Content="Ninguna" Command="{Binding SetTransitionCommand}" CommandParameter="None" ui:RibbonProps.IsActive="{Binding CurrentTransition, Converter={StaticResource Eq}, ConverterParameter=None}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE7B3;" Content="Desvanecer" Command="{Binding SetTransitionCommand}" CommandParameter="Fade" ui:RibbonProps.IsActive="{Binding CurrentTransition, Converter={StaticResource Eq}, ConverterParameter=Fade}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE72A;" Content="Empujar" Command="{Binding SetTransitionCommand}" CommandParameter="Push" ui:RibbonProps.IsActive="{Binding CurrentTransition, Converter={StaticResource Eq}, ConverterParameter=Push}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE89F;" Content="Barrido" Command="{Binding SetTransitionCommand}" CommandParameter="Wipe" ui:RibbonProps.IsActive="{Binding CurrentTransition, Converter={StaticResource Eq}, ConverterParameter=Wipe}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8A9;" Content="División" Command="{Binding SetTransitionCommand}" CommandParameter="Split" ui:RibbonProps.IsActive="{Binding CurrentTransition, Converter={StaticResource Eq}, ConverterParameter=Split}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8C8;" Content="Cubrir" Command="{Binding SetTransitionCommand}" CommandParameter="Cover" ui:RibbonProps.IsActive="{Binding CurrentTransition, Converter={StaticResource Eq}, ConverterParameter=Cover}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE71E;" Content="Zoom" Command="{Binding SetTransitionCommand}" CommandParameter="Zoom" ui:RibbonProps.IsActive="{Binding CurrentTransition, Converter={StaticResource Eq}, ConverterParameter=Zoom}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8B0;" Content="Opciones&#x0a;de efecto ▾" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Desde la derecha" Command="{Binding TransitionDirectionSetCommand}" CommandParameter="Left"/>
+                                            <MenuItem Header="Desde la izquierda" Command="{Binding TransitionDirectionSetCommand}" CommandParameter="Right"/>
+                                            <MenuItem Header="Desde abajo" Command="{Binding TransitionDirectionSetCommand}" CommandParameter="Up"/>
+                                            <MenuItem Header="Desde arriba" Command="{Binding TransitionDirectionSetCommand}" CommandParameter="Down"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Intervalos" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource R.Label}" Text="Duración:" Width="70"/>
+                                        <ComboBox Style="{StaticResource R.Combo}" Width="80" ItemsSource="{x:Static vm:SlidesViewModel.DurationTexts}" SelectedItem="{Binding TransitionDuration}"/>
+                                    </StackPanel>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8B3;" Content="Aplicar a todas" Command="{Binding ApplyTransitionToAllCommand}"/>
+                                </StackPanel>
+                                <StackPanel Margin="12,0,0,0">
+                                    <TextBlock Style="{StaticResource R.Label}" Text="Avanzar a la diapositiva:"/>
+                                    <CheckBox Content="Al hacer clic con el mouse" IsChecked="{Binding AdvanceOnClick}" Margin="4,3" Foreground="{DynamicResource Brush.Text}"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <CheckBox Content="Después de (s):" IsChecked="{Binding AdvanceAfter}" Margin="4,3" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text}"/>
+                                        <TextBox Width="44" Text="{Binding AdvanceSeconds, UpdateSourceTrigger=LostFocus}" VerticalContentAlignment="Center" Padding="2,1"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Animaciones ─────────── -->
+                <TabItem Header="Animaciones">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Vista previa" Style="{StaticResource R.Group}">
+                            <Button Style="{StaticResource R.Large}" Tag="&#xE768;" Content="Vista&#x0a;previa" Command="{Binding PreviewAnimationsCommand}"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Animación de entrada" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE711;" Content="Ninguna" Command="{Binding SetAnimationCommand}" CommandParameter="None" ui:RibbonProps.IsActive="{Binding CurrentAnimation, Converter={StaticResource Eq}, ConverterParameter=None}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE73E;" Content="Aparecer" Command="{Binding SetAnimationCommand}" CommandParameter="Appear" ui:RibbonProps.IsActive="{Binding CurrentAnimation, Converter={StaticResource Eq}, ConverterParameter=Appear}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE7B3;" Content="Desvanecer" Command="{Binding SetAnimationCommand}" CommandParameter="Fade" ui:RibbonProps.IsActive="{Binding CurrentAnimation, Converter={StaticResource Eq}, ConverterParameter=Fade}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE898;" Content="Desplazar&#x0a;hacia arriba" Command="{Binding SetAnimationCommand}" CommandParameter="FlyIn" ui:RibbonProps.IsActive="{Binding CurrentAnimation, Converter={StaticResource Eq}, ConverterParameter=FlyIn}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE89F;" Content="Barrido" Command="{Binding SetAnimationCommand}" CommandParameter="Wipe" ui:RibbonProps.IsActive="{Binding CurrentAnimation, Converter={StaticResource Eq}, ConverterParameter=Wipe}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE71E;" Content="Zoom" Command="{Binding SetAnimationCommand}" CommandParameter="Zoom" ui:RibbonProps.IsActive="{Binding CurrentAnimation, Converter={StaticResource Eq}, ConverterParameter=Zoom}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Intervalos" Style="{StaticResource R.Group}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource R.Label}" Text="Inicio:" Width="60"/>
+                                    <ComboBox Style="{StaticResource R.Combo}" Width="160" ItemsSource="{x:Static vm:SlidesViewModel.AnimationTriggers}" SelectedItem="{Binding AnimationTriggerText}"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource R.Label}" Text="Duración:" Width="60"/>
+                                    <ComboBox Style="{StaticResource R.Combo}" Width="80" ItemsSource="{x:Static vm:SlidesViewModel.DurationTexts}" SelectedItem="{Binding AnimationDuration}"/>
+                                    <TextBlock Style="{StaticResource R.Label}" Text="Retraso (s):"/>
+                                    <TextBox Width="40" Text="{Binding AnimationDelay, UpdateSourceTrigger=LostFocus}" VerticalContentAlignment="Center" Padding="2,1"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE74A;" Content="Mover antes" Command="{Binding MoveAnimationCommand}" CommandParameter="-1"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE74B;" Content="Mover después" Command="{Binding MoveAnimationCommand}" CommandParameter="1"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Avanzado" Style="{StaticResource R.Group}">
+                            <ToggleButton Style="{StaticResource R.Large}" Tag="&#xE8FD;" Content="Panel de&#x0a;animación" IsChecked="{Binding ShowAnimationPane}"
+                                          ui:RibbonProps.IsActive="{Binding ShowAnimationPane}"/>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Presentación ─────────── -->
+                <TabItem Header="Presentación">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Iniciar presentación" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE768;" Content="Desde el&#x0a;principio" Command="{Binding StartShowCommand}" CommandParameter="begin" ToolTip="F5"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE7F4;" Content="Desde la&#x0a;actual" Command="{Binding StartShowCommand}" CommandParameter="current" ToolTip="Mayús+F5"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE7F8;" Content="Ensayar con&#x0a;moderador" Command="{Binding StartShowCommand}" CommandParameter="presenter" ToolTip="Abre la vista del moderador en esta pantalla para practicar (Alt+F5)"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Configurar" Style="{StaticResource R.Group}">
+                            <StackPanel>
+                                <CheckBox Content="Usar vista del moderador (2 monitores)" IsChecked="{Binding UsePresenterView}" Margin="4,5" Foreground="{DynamicResource Brush.Text}"/>
+                                <Button Style="{StaticResource R.Small}" Tag="&#xED1A;" Content="Ocultar diapositiva" Command="{Binding HideSlideCommand}" ui:RibbonProps.IsActive="{Binding IsSlideHidden}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Exportar" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xEB9F;" Content="Exportar&#x0a;PNG ▾" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Diapositiva actual…" Command="{Binding ExportPngCommand}" CommandParameter="current"/>
+                                            <MenuItem Header="Todas las diapositivas…" Command="{Binding ExportPngCommand}" CommandParameter="all"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Imprimir" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8FF;" Content="Vista&#x0a;previa ▾" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Diapositivas" Command="{Binding PrintPreviewCommand}" CommandParameter="slides"/>
+                                            <MenuItem Header="Páginas de notas" Command="{Binding PrintPreviewCommand}" CommandParameter="notes"/>
+                                            <MenuItem Header="Documento (6 por página)" Command="{Binding PrintPreviewCommand}" CommandParameter="handouts"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE749;" Content="Imprimir ▾" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Diapositivas (Ctrl+P)" Command="{Binding PrintCommand}" CommandParameter="slides"/>
+                                            <MenuItem Header="Páginas de notas" Command="{Binding PrintCommand}" CommandParameter="notes"/>
+                                            <MenuItem Header="Documento (6 por página)" Command="{Binding PrintCommand}" CommandParameter="handouts"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Revisar ─────────── -->
+                <TabItem Header="Revisar">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Revisión" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8D2;" Content="Ortografía" Command="{Binding SpellCheckCommand}" ToolTip="F7"/>
+                                <StackPanel Margin="6,0,0,0">
+                                    <CheckBox Content="Revisar mientras escribo" IsChecked="{Binding SpellEnabled}" Margin="4,5" Foreground="{DynamicResource Brush.Text}"/>
+                                    <CheckBox Content="Autocorrección" IsChecked="{Binding AutoCorrectEnabled}" Margin="4,5" Foreground="{DynamicResource Brush.Text}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Vista ─────────── -->
+                <TabItem Header="Vista">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Vistas de presentación" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE7C3;" Content="Normal" Command="{Binding SetViewCommand}" CommandParameter="normal"
+                                        ui:RibbonProps.IsActive="{Binding IsSorterView, Converter={StaticResource Eq}, ConverterParameter=False}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8A9;" Content="Clasificador de&#x0a;diapositivas" Command="{Binding SetViewCommand}" CommandParameter="sorter"
+                                        ui:RibbonProps.IsActive="{Binding IsSorterView}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Mostrar" Style="{StaticResource R.Group}">
+                            <StackPanel>
+                                <CheckBox Content="Notas" IsChecked="{Binding ShowNotes}" Margin="4,4" Foreground="{DynamicResource Brush.Text}"/>
+                                <CheckBox Content="Cuadrícula" IsChecked="{Binding ShowGrid}" Margin="4,4" Foreground="{DynamicResource Brush.Text}"/>
+                                <CheckBox Content="Panel de animación" IsChecked="{Binding ShowAnimationPane}" Margin="4,4" Foreground="{DynamicResource Brush.Text}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Zoom" Style="{StaticResource R.Group}">
+                            <Button Style="{StaticResource R.Large}" Tag="&#xE9A6;" Content="Ajustar a&#x0a;la ventana" Command="{Binding ZoomFitCommand}"/>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+                <!-- ─────────── IA ─────────── -->
+                <TabItem Header="IA">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Asistente" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE99A;" Content="Asistente" Command="{Binding AssistantCommand}" CommandParameter="panel"
+                                        ToolTip="Abre el panel del asistente de IA (Alt+A)"/>
+                                <StackPanel>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE70F;" Content="Redactar" Command="{Binding AssistantCommand}" CommandParameter="draft"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8BC;" Content="Resumir" Command="{Binding AssistantCommand}" CommandParameter="summarize"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8FB;" Content="Corregir" Command="{Binding AssistantCommand}" CommandParameter="proofread"/>
+                                </StackPanel>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xF2B7;" Content="Traducir" Command="{Binding AssistantCommand}" CommandParameter="translate"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8F2;" Content="Preguntar" Command="{Binding AssistantCommand}" CommandParameter="chat"
+                                        ToolTip="Conversación con la IA sobre el documento"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Presentación" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8A5;" Content="Crear&#x0a;presentación" Command="{Binding AssistantCommand}" CommandParameter="slides"
+                                        ToolTip="A partir de un tema o de un documento"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE70B;" Content="Notas del&#x0a;orador" Command="{Binding AssistantCommand}" CommandParameter="notes"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+        </Border>
+
+        <!-- ═══════════════════════════ Área de trabajo ═══════════════════════════ -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="200" MinWidth="120" MaxWidth="420"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Miniaturas -->
+            <ListBox x:Name="ThumbList" ItemsSource="{Binding Thumbs}" SelectedIndex="{Binding CurrentIndex, Mode=TwoWay}" BorderThickness="0"
+                     Background="{DynamicResource Brush.Surface}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="True"
+                     PreviewMouseLeftButtonDown="OnThumbMouseDown" PreviewMouseMove="OnThumbMouseMove" Drop="OnThumbDrop" KeyDown="OnThumbKeyDown"
+                     VirtualizingPanel.IsVirtualizing="True" Padding="0,6,0,6">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Padding" Value="0"/>
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <DockPanel Margin="4,5,10,5" Background="Transparent">
+                                        <StackPanel DockPanel.Dock="Left" Width="24" Margin="0,2,2,0">
+                                            <TextBlock x:Name="Num" Text="{Binding Number}" HorizontalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}"/>
+                                            <TextBlock Text="&#xE945;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" HorizontalAlignment="Center" Margin="0,4,0,0"
+                                                       Foreground="{DynamicResource Brush.TextMuted}" ToolTip="Tiene transición o animaciones" Visibility="{Binding HasEffects, Converter={StaticResource BoolVis}}"/>
+                                        </StackPanel>
+                                        <Border x:Name="Frame" BorderThickness="2" BorderBrush="{DynamicResource Brush.Border}" CornerRadius="3" Background="White">
+                                            <Grid>
+                                                <Image Source="{Binding Image}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                <Border Background="#B0FFFFFF" Visibility="{Binding IsHidden, Converter={StaticResource BoolVis}}">
+                                                    <TextBlock Text="Oculta" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#555" FontWeight="SemiBold"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                    </DockPanel>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Frame" Property="BorderBrush" Value="#E8A08C"/>
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Frame" Property="BorderBrush" Value="#C43E1C"/>
+                                            <Setter TargetName="Num" Property="Foreground" Value="#C43E1C"/>
+                                            <Setter TargetName="Num" Property="FontWeight" Value="Bold"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Nueva diapositiva" Command="{Binding NewSlideCommand}"/>
+                        <MenuItem Header="Duplicar diapositiva" Command="{Binding DuplicateSlideCommand}"/>
+                        <MenuItem Header="Eliminar diapositiva" Command="{Binding DeleteSlideCommand}"/>
+                        <Separator/>
+                        <MenuItem Header="Copiar diapositiva" Command="{Binding CopySlideCommand}"/>
+                        <MenuItem Header="Pegar diapositiva" Command="{Binding PasteSlideCommand}"/>
+                        <Separator/>
+                        <MenuItem Header="Mover hacia arriba" Command="{Binding MoveSlideByCommand}" CommandParameter="-1"/>
+                        <MenuItem Header="Mover hacia abajo" Command="{Binding MoveSlideByCommand}" CommandParameter="1"/>
+                        <Separator/>
+                        <MenuItem Header="Ocultar o mostrar diapositiva" Command="{Binding HideSlideCommand}"/>
+                        <MenuItem Header="Diseño" ItemsSource="{x:Null}">
+                            <MenuItem Header="Diapositiva de título" Command="{Binding ChangeLayoutCommand}" CommandParameter="Title"/>
+                            <MenuItem Header="Título y objetos" Command="{Binding ChangeLayoutCommand}" CommandParameter="TitleAndContent"/>
+                            <MenuItem Header="Encabezado de sección" Command="{Binding ChangeLayoutCommand}" CommandParameter="SectionHeader"/>
+                            <MenuItem Header="Dos objetos" Command="{Binding ChangeLayoutCommand}" CommandParameter="TwoContent"/>
+                            <MenuItem Header="Comparación" Command="{Binding ChangeLayoutCommand}" CommandParameter="Comparison"/>
+                            <MenuItem Header="Sólo el título" Command="{Binding ChangeLayoutCommand}" CommandParameter="TitleOnly"/>
+                            <MenuItem Header="En blanco" Command="{Binding ChangeLayoutCommand}" CommandParameter="Blank"/>
+                        </MenuItem>
+                    </ContextMenu>
+                </ListBox.ContextMenu>
+            </ListBox>
+            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="{DynamicResource Brush.Border}" Focusable="False"/>
+
+            <!-- Diapositiva y notas -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition x:Name="NotesRow" Height="96" MinHeight="40"/>
+                </Grid.RowDefinitions>
+                <v:SlideCanvas x:Name="Editor"/>
+                <GridSplitter Grid.Row="1" Height="4" HorizontalAlignment="Stretch" Background="{DynamicResource Brush.Border}" Focusable="False"
+                              Visibility="{Binding ShowNotes, Converter={StaticResource BoolVis}}"/>
+                <Grid Grid.Row="2" Background="{DynamicResource Brush.Surface}" Visibility="{Binding ShowNotes, Converter={StaticResource BoolVis}}">
+                    <TextBox x:Name="NotesBox" Text="{Binding NotesText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" BorderThickness="0"
+                             VerticalScrollBarVisibility="Auto" Padding="14,8" FontSize="14" Background="Transparent" Foreground="{DynamicResource Brush.Text}"
+                             LostKeyboardFocus="OnNotesLostFocus" TextChanged="OnNotesTextChanged"/>
+                    <TextBlock Text="Haga clic para agregar notas del orador" Margin="17,9" FontSize="14" Foreground="{DynamicResource Brush.TextFaint}" IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=NotesBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </Grid>
+
+            <!-- Clasificador de diapositivas -->
+            <ListBox x:Name="SorterList" Grid.ColumnSpan="3" ItemsSource="{Binding Thumbs}" SelectedIndex="{Binding CurrentIndex, Mode=TwoWay}" BorderThickness="0"
+                     Background="{DynamicResource Brush.TabStrip}" Visibility="{Binding IsSorterView, Converter={StaticResource BoolVis}}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="True" Padding="16"
+                     PreviewMouseLeftButtonDown="OnThumbMouseDown" PreviewMouseMove="OnThumbMouseMove" Drop="OnThumbDrop" KeyDown="OnThumbKeyDown"
+                     MouseDoubleClick="OnSorterDoubleClick">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <StackPanel Margin="10" Width="240" Background="Transparent">
+                                        <Border x:Name="Frame" BorderThickness="3" BorderBrush="Transparent" CornerRadius="4" Background="White">
+                                            <Grid>
+                                                <Image Source="{Binding Image}" Stretch="Uniform"/>
+                                                <Border Background="#B0FFFFFF" Visibility="{Binding IsHidden, Converter={StaticResource BoolVis}}">
+                                                    <TextBlock Text="Oculta" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#555" FontWeight="SemiBold"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                        <DockPanel Margin="2,4,2,0">
+                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Number}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text}" Margin="0,0,8,0"/>
+                                            <TextBlock DockPanel.Dock="Right" Text="&#xE945;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                                       Visibility="{Binding HasEffects, Converter={StaticResource BoolVis}}"/>
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.TextMuted}"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Frame" Property="BorderBrush" Value="#E8A08C"/>
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Frame" Property="BorderBrush" Value="#C43E1C"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+            </ListBox>
+
+            <!-- Panel de animación -->
+            <Border Grid.Column="3" Width="250" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1,0,0,0"
+                    Visibility="{Binding ShowAnimationPane, Converter={StaticResource BoolVis}}">
+                <DockPanel Margin="10">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource R.Small}" Tag="&#xE711;" Command="{Binding PreviewAnimationsCommand}" Visibility="Collapsed"/>
+                        <TextBlock Text="Panel de animación" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text}"/>
+                    </DockPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button Style="{StaticResource R.Small}" Tag="&#xE768;" Content="Reproducir" Command="{Binding PreviewAnimationsCommand}"/>
+                        <Button Style="{StaticResource R.Small}" Tag="&#xE74A;" Command="{Binding MoveAnimationCommand}" CommandParameter="-1" ToolTip="Mover antes"/>
+                        <Button Style="{StaticResource R.Small}" Tag="&#xE74B;" Command="{Binding MoveAnimationCommand}" CommandParameter="1" ToolTip="Mover después"/>
+                        <Button Style="{StaticResource R.Small}" Tag="&#xE74D;" Command="{Binding SetAnimationCommand}" CommandParameter="None" ToolTip="Quitar la animación del objeto seleccionado"/>
+                    </StackPanel>
+                    <Grid>
+                        <ListBox ItemsSource="{Binding AnimationItems}" SelectedItem="{Binding SelectedAnimation}" DisplayMemberPath="Text" BorderThickness="0" Background="Transparent"
+                                 Foreground="{DynamicResource Brush.Text}"/>
+                        <TextBlock Text="Esta diapositiva no tiene animaciones. Seleccione un objeto y elija un efecto en la pestaña Animaciones." TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextMuted}" Margin="4">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AnimationItems.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

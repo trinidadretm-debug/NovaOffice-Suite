@@ -1,0 +1,188 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime"
+                    xmlns:v="clr-namespace:NovaOffice.UI.Ribbon">
+
+    <!-- Cada módulo define Module.Accent y Module.AccentSoft en sus recursos (azul NovaWriter, verde NovaCalc…). -->
+    <FontFamily x:Key="Ribbon.Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <!-- Iconos vectoriales (16×16) -->
+    <Geometry x:Key="G.AlignLeft">M1,2.5H15 M1,6.5H10 M1,10.5H15 M1,14.5H10</Geometry>
+    <Geometry x:Key="G.AlignCenter">M1,2.5H15 M3.5,6.5H12.5 M1,10.5H15 M3.5,14.5H12.5</Geometry>
+    <Geometry x:Key="G.AlignRight">M1,2.5H15 M6,6.5H15 M1,10.5H15 M6,14.5H15</Geometry>
+    <Geometry x:Key="G.Justify">M1,2.5H15 M1,6.5H15 M1,10.5H15 M1,14.5H15</Geometry>
+    <Geometry x:Key="G.Bullets">M1,3H2.6 M5,3H15 M1,8H2.6 M5,8H15 M1,13H2.6 M5,13H15</Geometry>
+    <Geometry x:Key="G.Numbering">M1.6,1.6V4.4 M1,7H2.6V9H1V10.6H2.6 M5,3H15 M5,8.5H15 M1,12.4H2.6V15H1 M1,13.7H2.6 M5,14H15</Geometry>
+    <Geometry x:Key="G.IndentIn">M6,2.5H15 M6,6.5H15 M6,10.5H15 M6,14.5H15 M1,5.5L3.5,8.5L1,11.5</Geometry>
+    <Geometry x:Key="G.IndentOut">M6,2.5H15 M6,6.5H15 M6,10.5H15 M6,14.5H15 M3.5,5.5L1,8.5L3.5,11.5</Geometry>
+    <Geometry x:Key="G.LineSpacing">M7,3H15 M7,8H15 M7,13H15 M3,1.5V14.5 M1,3.5L3,1.5L5,3.5 M1,12.5L3,14.5L5,12.5</Geometry>
+    <Geometry x:Key="G.Table">M1.5,2.5H14.5V13.5H1.5Z M1.5,6.2H14.5 M1.5,9.8H14.5 M5.8,2.5V13.5 M10.2,2.5V13.5</Geometry>
+    <Geometry x:Key="G.PageBreak">M3,1V5H13V1 M1,8H3 M5,8H7 M9,8H11 M13,8H15 M3,15V11H13V15</Geometry>
+    <Geometry x:Key="G.Star">M8,1L10,6H15L11,9L12.5,14.5L8,11L3.5,14.5L5,9L1,6H6Z</Geometry>
+    <Geometry x:Key="G.Portrait">M4,1.5H12V14.5H4Z M6,4H10 M6,6.5H10 M6,9H9</Geometry>
+    <Geometry x:Key="G.Margins">M2,1.5H14V14.5H2Z M5,1.5V14.5 M11,1.5V14.5 M2,4.5H14 M2,11.5H14</Geometry>
+    <Geometry x:Key="G.Columns">M1,2.5H7 M1,5.5H7 M1,8.5H7 M1,11.5H7 M1,14.5H5 M9,2.5H15 M9,5.5H15 M9,8.5H15 M9,11.5H13</Geometry>
+    <Geometry x:Key="G.Size">M3,1.5H10L13,4.5V14.5H3Z M10,1.5V4.5H13</Geometry>
+    <Geometry x:Key="G.Header">M2,1.5H14V14.5H2Z M4,4H12 M4,12H9</Geometry>
+    <Geometry x:Key="G.Toc">M1,2.5H9 M12,2.5H15 M3,6.5H9 M12,6.5H15 M3,10.5H9 M12,10.5H15 M1,14.5H9 M12,14.5H15</Geometry>
+    <Geometry x:Key="G.Shading">M2,9L8,3L14,9L8,15Z M13,11Q15,13.5 13,15Q11,13.5 13,11Z</Geometry>
+
+    <!-- Plantillas de icono: se aplican sólo a la parte de icono de los botones (IconTemplateSelector) -->
+    <DataTemplate x:Key="Icon.Glyph">
+        <TextBlock Text="{Binding}" FontFamily="{StaticResource Ribbon.Icons}" FontSize="16"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </DataTemplate>
+    <DataTemplate x:Key="Icon.Geometry">
+        <Path Data="{Binding}" Width="16" Height="16" Stretch="None" StrokeThickness="1.4"
+              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/>
+    </DataTemplate>
+
+    <!-- Botón pequeño: icono + texto opcional -->
+    <Style x:Key="R.Small" TargetType="ButtonBase">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Padding" Value="5,3"/>
+        <Setter Property="Margin" Value="1"/>
+        <Setter Property="MinHeight" Value="26"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="ToolTipService.InitialShowDelay" Value="400"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ButtonBase">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}"
+                            BorderThickness="1" BorderBrush="Transparent">
+                        <StackPanel Orientation="Horizontal">
+                            <ContentPresenter Content="{TemplateBinding Tag}" VerticalAlignment="Center" ContentTemplateSelector="{x:Static v:IconTemplateSelector.Instance}"/>
+                            <ContentPresenter x:Name="Label" Margin="5,0,0,0" VerticalAlignment="Center"
+                                              TextElement.FontSize="12"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Content" Value="{x:Null}">
+                            <Setter TargetName="Label" Property="Margin" Value="0"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Pressed}"/>
+                        </Trigger>
+                        <Trigger Property="v:RibbonProps.IsActive" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Module.AccentSoft}"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Module.Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Botón grande: icono arriba, texto abajo -->
+    <Style x:Key="R.Large" TargetType="ButtonBase" BasedOn="{StaticResource R.Small}">
+        <Setter Property="MinWidth" Value="52"/>
+        <Setter Property="Padding" Value="6,4"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ButtonBase">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}"
+                            BorderThickness="1" BorderBrush="Transparent">
+                        <StackPanel>
+                            <ContentPresenter Content="{TemplateBinding Tag}" HorizontalAlignment="Center" Margin="0,2,0,4" ContentTemplateSelector="{x:Static v:IconTemplateSelector.Instance}">
+                                <ContentPresenter.LayoutTransform>
+                                    <ScaleTransform ScaleX="1.45" ScaleY="1.45"/>
+                                </ContentPresenter.LayoutTransform>
+                            </ContentPresenter>
+                            <ContentPresenter HorizontalAlignment="Center" TextElement.FontSize="11.5" TextBlock.TextAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Pressed}"/>
+                        </Trigger>
+                        <Trigger Property="v:RibbonProps.IsActive" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Module.AccentSoft}"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Module.Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Grupo con título inferior -->
+    <Style x:Key="R.Group" TargetType="HeaderedContentControl">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="HeaderedContentControl">
+                    <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0" Padding="6,2,8,0" Margin="0,0,4,0">
+                        <DockPanel>
+                            <ContentPresenter DockPanel.Dock="Bottom" ContentSource="Header" HorizontalAlignment="Center"
+                                              TextElement.FontSize="11" TextElement.Foreground="{DynamicResource Brush.TextMuted}" Margin="0,2,0,3"/>
+                            <ContentPresenter VerticalAlignment="Top"/>
+                        </DockPanel>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="R.Tab" TargetType="TabItem">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabItem">
+                    <Grid Margin="0,0,2,0" Background="Transparent" Cursor="Hand">
+                        <ContentPresenter ContentSource="Header" Margin="12,6,12,7" TextElement.FontSize="12.5"/>
+                        <Border x:Name="Line" Height="3" VerticalAlignment="Bottom" Margin="8,0" CornerRadius="1.5"
+                                Background="{DynamicResource Module.Accent}" Visibility="Collapsed"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Line" Property="Visibility" Value="Visible"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="R.Combo" TargetType="ComboBox">
+        <Setter Property="Height" Value="24"/>
+        <Setter Property="Margin" Value="1"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+
+    <Style x:Key="R.Label" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="4,0,4,0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+    </Style>
+
+    <!-- Plantilla de los colores en menús -->
+    <DataTemplate x:Key="ColorItem">
+        <StackPanel Orientation="Horizontal">
+            <Border Width="16" Height="16" CornerRadius="3" Background="{Binding Brush}" BorderBrush="#40000000" BorderThickness="1"/>
+            <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+        </StackPanel>
+    </DataTemplate>
+</ResourceDictionary>

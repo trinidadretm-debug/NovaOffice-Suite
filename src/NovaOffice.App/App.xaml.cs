@@ -1,0 +1,223 @@
+﻿using System.Windows;
+using System.Windows.Threading;
+using NovaOffice.App.Services;
+using NovaOffice.App.ViewModels;
+using NovaOffice.App.Views;
+using NovaOffice.Core;
+using NovaOffice.Core.Localization;
+using NovaOffice.Core.Platform;
+using NovaOffice.Core.Storage;
+using NovaOffice.Proofing;
+using NovaOffice.Writer;
+using NovaOffice.Calc;
+using NovaOffice.Slides;
+using NovaOffice.Pdf;
+using NovaOffice.AI;
+using NovaOffice.Core.Modules;
+
+namespace NovaOffice.App;
+
+public partial class App : Application
+{
+    private SingleInstance? _singleInstance;
+    private CoreServices? _core;
+    private MainViewModel? _main;
+    private AiService? _ai;
+    private AiGrammarChecker? _aiGrammar;
+
+    public ThemeService Theme { get; } = new();
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        // 1) Una sola instancia: si ya hay una abierta, se le pasan los archivos y salimos.
+        _singleInstance = new SingleInstance("NovaOffice.Suite");
+        if (!_singleInstance.IsFirstInstance)
+        {
+            if (!_singleInstance.SendToFirstInstance(e.Args))
+            {
+                // No se abre una segunda copia: compartiría la carpeta de recuperación.
+                Localizer.Instance.Initialize(Path.Combine(AppContext.BaseDirectory, "Languages"), "es");
+                MessageBox.Show(Localizer.Instance["Error_AlreadyRunning"], Localizer.Instance["App_Title"],
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            Shutdown();
+            return;
+        }
+
+        // 2) Servicios del núcleo (limpieza tras apagón, base de datos, autoguardado…).
+        _core = new CoreServices(AppPaths.CreateDefault());
+        Localizer.Instance.Initialize(Path.Combine(AppContext.BaseDirectory, "Languages"), _core.Settings.Current.UiLanguage);
+        Theme.Apply(_core.Settings.Current.Theme);
+        var proofing = RegisterModules(_core, this);
+
+        // Asistente de IA: si no hay modelo, la suite funciona igual y el panel lo explica.
+        var core = _core;
+        var ai = _ai = new AiService(() => core.Settings.Current);
+        _aiGrammar = new AiGrammarChecker(ai,
+            () => core.Settings.Current is { AiBackgroundGrammar: true, BackgroundGrammarEnabled: true } && ai.IsConfigured && ai.IsLocal,
+            paragraphs => proofing.RefreshParagraphs(paragraphs));
+        proofing.ExtraGrammar = _aiGrammar;
+
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            AppLog.Error("Tarea no observada", args.Exception);
+            args.SetObserved();
+        };
+
+        // 3) Ventana principal.
+        var dialogs = new DialogService();
+        _main = new MainViewModel(_core, dialogs, Theme, _ai);
+        var window = new MainWindow(_main);
+        window.SourceInitialized += (_, _) => Theme.ApplyTitleBar(window);
+        MainWindow = window;
+        window.Show();
+
+        _core.AutoSave.Start();
+        _singleInstance.ArgumentsReceived += (_, args) => Dispatcher.BeginInvoke(() => HandleArguments(args, activate: true));
+        _singleInstance.StartListening();
+
+        // 4) Lo que no es imprescindible para pintar la ventana se hace después (arranque rápido).
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            ShowRecoveryIfNeeded();
+            HandleArguments(e.Args, activate: false);
+        });
+    }
+
+    /// <summary>Registra las aplicaciones incluidas en esta compilación.</summary>
+    private static ProofingService RegisterModules(CoreServices core, App app)
+    {
+        // Revisión compartida: el diccionario se carga en segundo plano para no retrasar el arranque.
+        var proofing = new ProofingService(Path.Combine(AppContext.BaseDirectory, "Dictionaries"), core.Dictionary, core.Settings.Current);
+        core.Settings.SettingsChanged += (_, settings) => proofing.ApplySettings(settings);
+
+        core.Modules.Register(new WriterModule(new WriterServices
+        {
+            Proofing = proofing,
+            Settings = () => core.Settings.Current,
+            SaveSettings = core.Settings.Save,
+        }));
+
+        core.Modules.Register(new CalcModule(new CalcServices
+        {
+            Proofing = proofing,
+            Settings = () => core.Settings.Current,
+            SaveSettings = core.Settings.Save,
+        }));
+
+        core.Modules.Register(new SlidesModule(new SlidesServices
+        {
+            Proofing = proofing,
+            Settings = () => core.Settings.Current,
+            SaveSettings = core.Settings.Save,
+        }));
+
+        core.Modules.Register(new PdfModule(new PdfServices
+        {
+            Proofing = proofing,
+            Settings = () => core.Settings.Current,
+            SaveSettings = core.Settings.Save,
+            ConvertSuiteFile = path => ConvertToPdfAsync(core, path),
+            OpenInSuite = path => app._main?.OpenPathAsync(path) ?? Task.CompletedTask,
+        }));
+        return proofing;
+    }
+
+    /// <summary>
+    /// Convierte un documento de la suite en PDF con su propio módulo (lo abre sin mostrarlo,
+    /// lo exporta con las opciones predeterminadas y lo cierra). Lo usa NovaPDF para "Crear PDF".
+    /// </summary>
+    private static async Task<byte[]> ConvertToPdfAsync(CoreServices core, string path)
+    {
+        var module = core.Modules.FindForFile(path) ?? throw new NotSupportedException($"No se puede convertir «{Path.GetFileName(path)}» a PDF.");
+        var document = await module.OpenAsync(path, CancellationToken.None);
+        try
+        {
+            if (document is not IPdfExportable exportable) throw new NotSupportedException($"«{Path.GetFileName(path)}» no se puede convertir a PDF.");
+            return await exportable.ExportPdfAsync(new PdfExportOptions { CalcScope = "workbook" }, CancellationToken.None);
+        }
+        finally
+        {
+            if (document is IDisposable disposable) disposable.Dispose();
+        }
+    }
+
+    private void ShowRecoveryIfNeeded()
+    {
+        var recovery = _main!.HomeTab.Recovery;
+        recovery.Refresh();
+        if (recovery.Items.Count == 0) return;
+
+        new RecoveryWindow(recovery) { Owner = MainWindow }.ShowDialog();
+    }
+
+    private async void HandleArguments(string[] args, bool activate)
+    {
+        if (activate && MainWindow is not null)
+        {
+            if (MainWindow.WindowState == WindowState.Minimized) MainWindow.WindowState = WindowState.Normal;
+            MainWindow.Activate();
+        }
+
+        foreach (var arg in args.Where(a => !a.StartsWith("--", StringComparison.Ordinal)))
+            await _main!.OpenPathAsync(arg);
+    }
+
+    /// <summary>Windows se está apagando o cerrando sesión: última copia de recuperación sin preguntas.</summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        if (_main is null || _core is null) return;
+        _main.IsWindowsSessionEnding = true;
+        FlushRecovery(TimeSpan.FromSeconds(4));
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _aiGrammar?.Dispose();
+        if (_core is not null)
+        {
+            // Cierre normal: se detiene el autoguardado y se marca la sesión como limpia.
+            // Los documentos que el usuario no cerró (apagado de Windows) conservan su recuperación.
+            Task.Run(async () => await _core.DisposeAsync()).Wait(TimeSpan.FromSeconds(5));
+        }
+        _singleInstance?.Dispose();
+        base.OnExit(e);
+    }
+
+    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        AppLog.Error("Excepción no controlada en la interfaz", e.Exception);
+        FlushRecovery(TimeSpan.FromSeconds(3));
+        MessageBox.Show(Localizer.Instance.Format("Error_Unexpected", e.Exception.Message),
+            Localizer.Instance["App_Title"], MessageBoxButton.OK, MessageBoxImage.Error);
+        e.Handled = true; // la aplicación sigue funcionando
+    }
+
+    private void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        AppLog.Error("Excepción fatal", e.ExceptionObject as Exception);
+        FlushRecovery(TimeSpan.FromSeconds(3));
+    }
+
+    /// <summary>
+    /// Fuerza una ronda de autoguardado con límite de tiempo. Se ejecuta fuera del hilo de
+    /// la interfaz y con tiempo máximo para no colgarse si un documento necesita ese hilo.
+    /// </summary>
+    private void FlushRecovery(TimeSpan timeout)
+    {
+        if (_core is null) return;
+        try
+        {
+            Task.Run(() => _core.AutoSave.SaveNowAsync()).Wait(timeout);
+        }
+        catch (AggregateException ex)
+        {
+            AppLog.Error("No se pudo completar el autoguardado de emergencia", ex);
+        }
+    }
+}

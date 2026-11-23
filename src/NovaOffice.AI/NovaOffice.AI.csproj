@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- windows: la clave de los proveedores en la nube se guarda cifrada con DPAPI del usuario. -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>NovaOffice.AI</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NovaOffice.Core\NovaOffice.Core.csproj" />
+    <ProjectReference Include="..\NovaOffice.Proofing\NovaOffice.Proofing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NovaOffice.AI.Tests" />
+  </ItemGroup>
+
+</Project>

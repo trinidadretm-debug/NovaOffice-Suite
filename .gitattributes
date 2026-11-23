@@ -1,0 +1,14 @@
+# Finales de línea normalizados en el repositorio.
+* text=auto
+
+# Los diccionarios Hunspell se guardan tal cual (byte a byte).
+*.dic -text
+*.aff -text
+
+# Binarios.
+*.png binary
+*.ico binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.pptx binary

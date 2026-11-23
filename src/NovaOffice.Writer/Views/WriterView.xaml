@@ -1,0 +1,723 @@
+<UserControl x:Class="NovaOffice.Writer.Views.WriterView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:NovaOffice.Writer.ViewModels"
+             xmlns:v="clr-namespace:NovaOffice.Writer.Views"
+             xmlns:ui="clr-namespace:NovaOffice.UI.Ribbon;assembly=NovaOffice.UI"
+             FontFamily="Segoe UI" FontSize="12">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/NovaOffice.UI;component/Ribbon/RibbonStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolVis"/>
+            <SolidColorBrush x:Key="Module.Accent" Color="#2B579A"/>
+            <SolidColorBrush x:Key="Module.AccentSoft" Color="#262B579A"/>
+            <SolidColorBrush x:Key="Writer.Accent" Color="#2B579A"/>
+            <FontFamily x:Key="Writer.Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <UserControl.InputBindings>
+        <KeyBinding Modifiers="Ctrl" Key="P" Command="{Binding PrintCommand}"/>
+        <KeyBinding Modifiers="Ctrl" Key="F" Command="{Binding FindCommand}" CommandParameter="find"/>
+        <KeyBinding Modifiers="Ctrl" Key="H" Command="{Binding FindCommand}" CommandParameter="replace"/>
+        <KeyBinding Modifiers="Ctrl" Key="K" Command="{Binding HyperlinkCommand}"/>
+        <KeyBinding Modifiers="Ctrl" Key="Return" Command="{Binding PageBreakCommand}"/>
+        <KeyBinding Key="F7" Command="{Binding NextSpellingIssueCommand}"/>
+        <KeyBinding Modifiers="Ctrl+Alt" Key="M" Command="{Binding NewCommentCommand}"/>
+        <KeyBinding Modifiers="Ctrl+Alt" Key="F" Command="{Binding InsertFootnoteCommand}"/>
+        <KeyBinding Modifiers="Ctrl+Shift" Key="OemPeriod" Command="{Binding GrowFontCommand}"/>
+        <KeyBinding Modifiers="Ctrl+Shift" Key="OemComma" Command="{Binding ShrinkFontCommand}"/>
+        <KeyBinding Modifiers="Ctrl+Shift" Key="E" Command="{Binding ToggleTrackChangesCommand}"/>
+        <KeyBinding Modifiers="Ctrl" Key="Add" Command="{Binding ZoomByCommand}" CommandParameter="0.1"/>
+        <KeyBinding Modifiers="Ctrl" Key="Subtract" Command="{Binding ZoomByCommand}" CommandParameter="-0.1"/>
+    </UserControl.InputBindings>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition/>
+        </Grid.RowDefinitions>
+
+        <!-- ═══════════════════════════ Cinta ═══════════════════════════ -->
+        <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+            <TabControl x:Name="Ribbon" Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource R.Tab}">
+                <TabControl.Template>
+                    <ControlTemplate TargetType="TabControl">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" IsItemsHost="True" Margin="6,2,0,0"/>
+                            <Border MinHeight="96" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="4,4,4,0">
+                                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                    <ContentPresenter ContentSource="SelectedContent"/>
+                                </ScrollViewer>
+                            </Border>
+                        </DockPanel>
+                    </ControlTemplate>
+                </TabControl.Template>
+
+                <!-- ─────────── Inicio ─────────── -->
+                <TabItem Header="Inicio">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Portapapeles" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE77F;" Content="Pegar" Command="ApplicationCommands.Paste" CommandTarget="{Binding ElementName=TextArea}" ToolTip="Pegar (Ctrl+V)"/>
+                                <StackPanel>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8C6;" Content="Cortar" Command="ApplicationCommands.Cut" CommandTarget="{Binding ElementName=TextArea}" ToolTip="Cortar (Ctrl+X)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8C8;" Content="Copiar" Command="ApplicationCommands.Copy" CommandTarget="{Binding ElementName=TextArea}" ToolTip="Copiar (Ctrl+C)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE771;" Content="Copiar formato" Command="{Binding FormatPainterCommand}"
+                                            ui:RibbonProps.IsActive="{Binding IsFormatPainterActive}" ToolTip="Copia el formato y lo aplica a la siguiente selección"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+
+                        <HeaderedContentControl Header="Fuente" Style="{StaticResource R.Group}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <ComboBox Style="{StaticResource R.Combo}" Width="150" IsEditable="True" ItemsSource="{x:Static vm:WriterViewModel.FontFamilies}"
+                                              SelectedItem="{Binding SelectedFont}" Text="{Binding SelectedFont, Mode=OneWay}" ToolTip="Fuente">
+                                        <ComboBox.ItemsPanel>
+                                            <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                                        </ComboBox.ItemsPanel>
+                                    </ComboBox>
+                                    <ComboBox Style="{StaticResource R.Combo}" Width="56" IsEditable="True" ItemsSource="{x:Static vm:WriterViewModel.FontSizes}"
+                                              Text="{Binding SelectedFontSize, UpdateSourceTrigger=PropertyChanged, Delay=500}" ToolTip="Tamaño de fuente"/>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding GrowFontCommand}" ToolTip="Aumentar tamaño (Ctrl+Mayús+&gt;)">
+                                        <Button.Tag><TextBlock Text="A▴" FontSize="13" FontWeight="SemiBold"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding ShrinkFontCommand}" ToolTip="Reducir tamaño (Ctrl+Mayús+&lt;)">
+                                        <Button.Tag><TextBlock Text="A▾" FontSize="11" FontWeight="SemiBold"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE894;" Command="{Binding ClearFormattingCommand}" ToolTip="Borrar formato"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding BoldCommand}" ui:RibbonProps.IsActive="{Binding IsBold}" ToolTip="Negrita (Ctrl+B)">
+                                        <Button.Tag><TextBlock Text="N" FontWeight="Bold" FontSize="14" Width="14" TextAlignment="Center"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding ItalicCommand}" ui:RibbonProps.IsActive="{Binding IsItalic}" ToolTip="Cursiva (Ctrl+I)">
+                                        <Button.Tag><TextBlock Text="K" FontStyle="Italic" FontSize="14" FontFamily="Georgia" Width="14" TextAlignment="Center"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding UnderlineCommand}" ui:RibbonProps.IsActive="{Binding IsUnderline}" ToolTip="Subrayado (Ctrl+U)">
+                                        <Button.Tag><TextBlock Text="S" TextDecorations="Underline" FontSize="14" Width="14" TextAlignment="Center"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding StrikeCommand}" ui:RibbonProps.IsActive="{Binding IsStrike}" ToolTip="Tachado">
+                                        <Button.Tag><TextBlock Text="abc" TextDecorations="Strikethrough" FontSize="12"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding SubscriptCommand}" ui:RibbonProps.IsActive="{Binding IsSubscript}" ToolTip="Subíndice">
+                                        <Button.Tag><TextBlock Text="x₂" FontSize="13"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Command="{Binding SuperscriptCommand}" ui:RibbonProps.IsActive="{Binding IsSuperscript}" ToolTip="Superíndice">
+                                        <Button.Tag><TextBlock Text="x²" FontSize="13"/></Button.Tag>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" ui:RibbonProps.OpensMenu="True" ToolTip="Color de resaltado">
+                                        <Button.Tag>
+                                            <StackPanel>
+                                                <TextBlock Text="&#xE7E6;" FontFamily="{StaticResource Writer.Icons}" FontSize="14" HorizontalAlignment="Center"/>
+                                                <Border Height="3" Background="Yellow" Margin="0,1,0,0"/>
+                                            </StackPanel>
+                                        </Button.Tag>
+                                        <Button.ContextMenu>
+                                            <ContextMenu ItemsSource="{x:Static vm:WriterViewModel.HighlightColors}" ItemTemplate="{StaticResource ColorItem}">
+                                                <ContextMenu.ItemContainerStyle>
+                                                    <Style TargetType="MenuItem">
+                                                        <Setter Property="Command" Value="{Binding DataContext.HighlightCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                                        <Setter Property="CommandParameter" Value="{Binding}"/>
+                                                    </Style>
+                                                </ContextMenu.ItemContainerStyle>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" ui:RibbonProps.OpensMenu="True" ToolTip="Color de fuente">
+                                        <Button.Tag>
+                                            <StackPanel>
+                                                <TextBlock Text="A" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,-2,0,0"/>
+                                                <Border Height="3" Background="#C00000"/>
+                                            </StackPanel>
+                                        </Button.Tag>
+                                        <Button.ContextMenu>
+                                            <ContextMenu ItemsSource="{x:Static vm:WriterViewModel.TextColors}" ItemTemplate="{StaticResource ColorItem}">
+                                                <ContextMenu.ItemContainerStyle>
+                                                    <Style TargetType="MenuItem">
+                                                        <Setter Property="Command" Value="{Binding DataContext.FontColorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                                        <Setter Property="CommandParameter" Value="{Binding}"/>
+                                                    </Style>
+                                                </ContextMenu.ItemContainerStyle>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" ui:RibbonProps.OpensMenu="True" ToolTip="Cambiar mayúsculas y minúsculas">
+                                        <Button.Tag><TextBlock Text="Aa" FontSize="13"/></Button.Tag>
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="MAYÚSCULAS" Command="{Binding ChangeCaseCommand}" CommandParameter="upper"/>
+                                                <MenuItem Header="minúsculas" Command="{Binding ChangeCaseCommand}" CommandParameter="lower"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+
+                        <HeaderedContentControl Header="Párrafo" Style="{StaticResource R.Group}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.Bullets}" Command="{Binding BulletsCommand}" ToolTip="Viñetas"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.Numbering}" Command="{Binding NumberingCommand}" ToolTip="Numeración"/>
+                                    <Button Style="{StaticResource R.Small}" Content="▾" ui:RibbonProps.OpensMenu="True" Padding="2,3" ToolTip="Estilo de lista">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="•  Viñeta redonda" Command="{Binding ListMarkerCommand}" CommandParameter="Disc"/>
+                                                <MenuItem Header="o  Círculo" Command="{Binding ListMarkerCommand}" CommandParameter="Circle"/>
+                                                <MenuItem Header="▪  Cuadrado" Command="{Binding ListMarkerCommand}" CommandParameter="Square"/>
+                                                <Separator/>
+                                                <MenuItem Header="1.  Números" Command="{Binding ListMarkerCommand}" CommandParameter="Decimal"/>
+                                                <MenuItem Header="a)  Letras minúsculas" Command="{Binding ListMarkerCommand}" CommandParameter="LowerLatin"/>
+                                                <MenuItem Header="A.  Letras mayúsculas" Command="{Binding ListMarkerCommand}" CommandParameter="UpperLatin"/>
+                                                <MenuItem Header="i.  Romanos" Command="{Binding ListMarkerCommand}" CommandParameter="LowerRoman"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.IndentOut}" Command="{Binding IndentCommand}" CommandParameter="out" ToolTip="Disminuir sangría (en listas: subir de nivel)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.IndentIn}" Command="{Binding IndentCommand}" CommandParameter="in" ToolTip="Aumentar sangría (en listas: bajar de nivel)"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.AlignLeft}" Command="{Binding AlignCommand}" CommandParameter="Left" ui:RibbonProps.IsActive="{Binding AlignLeft}" ToolTip="Alinear a la izquierda (Ctrl+L)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.AlignCenter}" Command="{Binding AlignCommand}" CommandParameter="Center" ui:RibbonProps.IsActive="{Binding AlignCenter}" ToolTip="Centrar (Ctrl+E)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.AlignRight}" Command="{Binding AlignCommand}" CommandParameter="Right" ui:RibbonProps.IsActive="{Binding AlignRight}" ToolTip="Alinear a la derecha (Ctrl+R)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.Justify}" Command="{Binding AlignCommand}" CommandParameter="Justify" ui:RibbonProps.IsActive="{Binding AlignJustify}" ToolTip="Justificar (Ctrl+J)"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.LineSpacing}" ui:RibbonProps.OpensMenu="True" ToolTip="Interlineado">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="1,0" Command="{Binding LineSpacingCommand}" CommandParameter="1"/>
+                                                <MenuItem Header="1,15" Command="{Binding LineSpacingCommand}" CommandParameter="1.15"/>
+                                                <MenuItem Header="1,5" Command="{Binding LineSpacingCommand}" CommandParameter="1.5"/>
+                                                <MenuItem Header="2,0" Command="{Binding LineSpacingCommand}" CommandParameter="2"/>
+                                                <MenuItem Header="2,5" Command="{Binding LineSpacingCommand}" CommandParameter="2.5"/>
+                                                <MenuItem Header="3,0" Command="{Binding LineSpacingCommand}" CommandParameter="3"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+
+                        <HeaderedContentControl Header="Estilos" Style="{StaticResource R.Group}">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Margin="4,0,0,0">
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE70F;" Content="Modificar…" Command="{Binding ModifyStyleCommand}" ToolTip="Modificar el estilo del párrafo actual"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE72C;" Content="Actualizar" Command="{Binding UpdateStyleFromSelectionCommand}" ToolTip="Actualizar el estilo para que coincida con la selección"/>
+                                </StackPanel>
+                                <ItemsControl ItemsSource="{Binding Styles}" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource R.Large}" Width="70" Height="64" Margin="1"
+                                                    Command="{Binding DataContext.ApplyStyleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}" ToolTip="{Binding Name}">
+                                                <Button.ContextMenu>
+                                                    <ContextMenu>
+                                                        <MenuItem Header="Modificar…" Command="{Binding PlacementTarget.DataContext.ModifyStyleCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                  CommandParameter="{Binding}"/>
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                                <Button.Tag>
+                                                    <TextBlock Text="AaBb" FontFamily="{Binding Font}" FontSize="{Binding Size}" Foreground="{Binding Color}"
+                                                               FontWeight="{Binding Weight}" FontStyle="{Binding Style}" Height="22" ClipToBounds="True"/>
+                                                </Button.Tag>
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </DockPanel>
+                        </HeaderedContentControl>
+
+                        <HeaderedContentControl Header="Edición" Style="{StaticResource R.Group}">
+                            <StackPanel>
+                                <Button Style="{StaticResource R.Small}" Tag="&#xE721;" Content="Buscar" Command="{Binding FindCommand}" CommandParameter="find" ToolTip="Buscar (Ctrl+F)"/>
+                                <Button Style="{StaticResource R.Small}" Tag="&#xE8AC;" Content="Reemplazar" Command="{Binding FindCommand}" CommandParameter="replace" ToolTip="Reemplazar (Ctrl+H)"/>
+                                <Button Style="{StaticResource R.Small}" Tag="&#xE8B3;" Content="Seleccionar todo" Command="ApplicationCommands.SelectAll" CommandTarget="{Binding ElementName=TextArea}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Insertar ─────────── -->
+                <TabItem Header="Insertar">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Páginas" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.PageBreak}" Content="Salto de&#x0a;página" Command="{Binding PageBreakCommand}" ToolTip="Salto de página (Ctrl+Entrar)"/>
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Toc}" Content="Tabla de&#x0a;contenido" Command="{Binding TocCommand}" ToolTip="Inserta o actualiza la tabla de contenido con números de página"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Tablas" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="TableButton" Style="{StaticResource R.Large}" Tag="{StaticResource G.Table}" Content="Tabla" Click="OnTablePicker" ToolTip="Insertar tabla"/>
+                                <StackPanel>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE710;" Content="Fila" ui:RibbonProps.OpensMenu="True" IsEnabled="{Binding InTable}">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Insertar fila arriba" Command="{Binding TableRowCommand}" CommandParameter="above"/>
+                                                <MenuItem Header="Insertar fila debajo" Command="{Binding TableRowCommand}" CommandParameter="below"/>
+                                                <MenuItem Header="Eliminar fila" Command="{Binding DeleteRowCommand}"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE710;" Content="Columna" ui:RibbonProps.OpensMenu="True" IsEnabled="{Binding InTable}">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Insertar columna a la izquierda" Command="{Binding TableColumnCommand}" CommandParameter="left"/>
+                                                <MenuItem Header="Insertar columna a la derecha" Command="{Binding TableColumnCommand}" CommandParameter="right"/>
+                                                <MenuItem Header="Eliminar columna" Command="{Binding DeleteColumnCommand}"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                    <Button Style="{StaticResource R.Small}" Tag="{StaticResource G.Shading}" Content="Sombreado" ui:RibbonProps.OpensMenu="True" IsEnabled="{Binding InTable}">
+                                        <Button.ContextMenu>
+                                            <ContextMenu ItemsSource="{x:Static vm:WriterViewModel.HighlightColors}" ItemTemplate="{StaticResource ColorItem}">
+                                                <ContextMenu.ItemContainerStyle>
+                                                    <Style TargetType="MenuItem">
+                                                        <Setter Property="Command" Value="{Binding DataContext.CellShadingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                                        <Setter Property="CommandParameter" Value="{Binding}"/>
+                                                    </Style>
+                                                </ContextMenu.ItemContainerStyle>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Ilustraciones" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8B9;" Content="Imagen" Command="{Binding InsertImageCommand}" ToolTip="Insertar imagen desde un archivo"/>
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Star}" Content="Formas" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Rectángulo" Command="{Binding InsertShapeCommand}" CommandParameter="Rectangle"/>
+                                            <MenuItem Header="Rectángulo redondeado" Command="{Binding InsertShapeCommand}" CommandParameter="RoundedRectangle"/>
+                                            <MenuItem Header="Elipse" Command="{Binding InsertShapeCommand}" CommandParameter="Ellipse"/>
+                                            <MenuItem Header="Triángulo" Command="{Binding InsertShapeCommand}" CommandParameter="Triangle"/>
+                                            <MenuItem Header="Flecha" Command="{Binding InsertShapeCommand}" CommandParameter="Arrow"/>
+                                            <MenuItem Header="Línea" Command="{Binding InsertShapeCommand}" CommandParameter="Line"/>
+                                            <MenuItem Header="Estrella" Command="{Binding InsertShapeCommand}" CommandParameter="Star"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Style="{StaticResource R.Small}" Tag="&#xE740;" Content="Tamaño…" Command="{Binding ResizeImageCommand}" VerticalAlignment="Top" ToolTip="Cambiar el tamaño de la imagen seleccionada"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Vínculos" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE71B;" Content="Vínculo" Command="{Binding HyperlinkCommand}" ToolTip="Insertar hipervínculo (Ctrl+K)"/>
+                                <Button Style="{StaticResource R.Small}" Tag="&#xE711;" Content="Quitar vínculo" Command="{Binding RemoveHyperlinkCommand}" IsEnabled="{Binding OnHyperlink}" VerticalAlignment="Top"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Comentarios" Style="{StaticResource R.Group}">
+                            <Button Style="{StaticResource R.Large}" Tag="&#xE90A;" Content="Comentario" Command="{Binding NewCommentCommand}" ToolTip="Nuevo comentario (Ctrl+Alt+M)"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Encabezado y pie" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Header}" Content="Encabezado&#x0a;y pie" Command="{Binding HeaderFooterDialogCommand}"/>
+                                <Button Style="{StaticResource R.Large}" Content="Número&#x0a;de página" ui:RibbonProps.OpensMenu="True">
+                                    <Button.Tag><TextBlock Text="#" FontSize="16" FontWeight="SemiBold"/></Button.Tag>
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Pie de página, centrado" Command="{Binding PageNumbersCommand}" CommandParameter="FooterCenter"/>
+                                            <MenuItem Header="Pie de página, a la derecha" Command="{Binding PageNumbersCommand}" CommandParameter="FooterRight"/>
+                                            <MenuItem Header="Encabezado, a la derecha" Command="{Binding PageNumbersCommand}" CommandParameter="HeaderRight"/>
+                                            <Separator/>
+                                            <MenuItem Header="Quitar números de página" Command="{Binding PageNumbersCommand}" CommandParameter="None"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Referencias y texto" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Content="Nota al&#x0a;pie" Command="{Binding InsertFootnoteCommand}" ToolTip="Insertar nota al pie (Ctrl+Alt+F)">
+                                    <Button.Tag><TextBlock Text="ab¹" FontSize="13"/></Button.Tag>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE787;" Content="Fecha y&#x0a;hora" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Fecha" Command="{Binding DateTimeNowCommand}" CommandParameter="date"/>
+                                            <MenuItem Header="Fecha y hora" Command="{Binding DateTimeNowCommand}" CommandParameter="time"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Diseño ─────────── -->
+                <TabItem Header="Diseño">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Configurar página" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Margins}" Content="Márgenes" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Normal (2,54 cm)" Command="{Binding MarginsCommand}" CommandParameter="Normal"/>
+                                            <MenuItem Header="Estrecho (1,27 cm)" Command="{Binding MarginsCommand}" CommandParameter="Narrow"/>
+                                            <MenuItem Header="Moderado (2,54 × 1,91 cm)" Command="{Binding MarginsCommand}" CommandParameter="Moderate"/>
+                                            <MenuItem Header="Ancho (2,54 × 5,08 cm)" Command="{Binding MarginsCommand}" CommandParameter="Wide"/>
+                                            <Separator/>
+                                            <MenuItem Header="Márgenes personalizados…" Command="{Binding PageSetupDialogCommand}"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Portrait}" Content="Orientación" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Vertical" Command="{Binding OrientationCommand}" CommandParameter="Portrait"/>
+                                            <MenuItem Header="Horizontal" Command="{Binding OrientationCommand}" CommandParameter="Landscape"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Size}" Content="Tamaño" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Carta (21,59 × 27,94 cm)" Command="{Binding PaperCommand}" CommandParameter="Letter"/>
+                                            <MenuItem Header="A4 (21 × 29,7 cm)" Command="{Binding PaperCommand}" CommandParameter="A4"/>
+                                            <MenuItem Header="Legal / Oficio (21,59 × 35,56 cm)" Command="{Binding PaperCommand}" CommandParameter="Legal"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Columns}" Content="Columnas" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Una" Command="{Binding ColumnsCommand}" CommandParameter="1"/>
+                                            <MenuItem Header="Dos" Command="{Binding ColumnsCommand}" CommandParameter="2"/>
+                                            <MenuItem Header="Tres" Command="{Binding ColumnsCommand}" CommandParameter="3"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Style="{StaticResource R.Small}" Tag="&#xE713;" Content="Más opciones…" Command="{Binding PageSetupDialogCommand}" VerticalAlignment="Top"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Formato del documento" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Header}" Content="Encabezado&#x0a;y pie" Command="{Binding HeaderFooterDialogCommand}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE70F;" Content="Modificar&#x0a;estilo" Command="{Binding ModifyStyleCommand}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Formato ─────────── -->
+                <TabItem Header="Formato">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Espaciado del párrafo (pt)" Style="{StaticResource R.Group}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="70"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition/>
+                                    <RowDefinition/>
+                                    <RowDefinition/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Style="{StaticResource R.Label}" Text="Antes:"/>
+                                <ComboBox Grid.Column="1" Style="{StaticResource R.Combo}" IsEditable="True" Text="{Binding SpaceBefore, UpdateSourceTrigger=LostFocus}">
+                                    <ComboBoxItem>0</ComboBoxItem><ComboBoxItem>6</ComboBoxItem><ComboBoxItem>12</ComboBoxItem><ComboBoxItem>18</ComboBoxItem><ComboBoxItem>24</ComboBoxItem>
+                                </ComboBox>
+                                <TextBlock Grid.Row="1" Style="{StaticResource R.Label}" Text="Después:"/>
+                                <ComboBox Grid.Row="1" Grid.Column="1" Style="{StaticResource R.Combo}" IsEditable="True" Text="{Binding SpaceAfter, UpdateSourceTrigger=LostFocus}">
+                                    <ComboBoxItem>0</ComboBoxItem><ComboBoxItem>6</ComboBoxItem><ComboBoxItem>8</ComboBoxItem><ComboBoxItem>12</ComboBoxItem><ComboBoxItem>18</ComboBoxItem>
+                                </ComboBox>
+                                <TextBlock Grid.Row="2" Style="{StaticResource R.Label}" Text="Interlineado:"/>
+                                <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource R.Label}" Text="{Binding LineSpacingText}"/>
+                            </Grid>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Sangría" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.IndentOut}" Content="Disminuir" Command="{Binding IndentCommand}" CommandParameter="out"/>
+                                <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.IndentIn}" Content="Aumentar" Command="{Binding IndentCommand}" CommandParameter="in"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE713;" Content="Sangría&#x0a;exacta…" Command="{Binding IndentsDialogCommand}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Tabla" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE74D;" Content="Eliminar&#x0a;tabla" Command="{Binding DeleteTableCommand}" IsEnabled="{Binding InTable}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Revisar ─────────── -->
+                <TabItem Header="Revisar">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Revisión" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Content="Ortografía y&#x0a;gramática" Command="{Binding NextSpellingIssueCommand}" ToolTip="Ir al siguiente error (F7)">
+                                    <Button.Tag><TextBlock Text="ABC✓" FontSize="11" FontWeight="SemiBold"/></Button.Tag>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Content="Contar&#x0a;palabras" Command="{Binding WordCountCommand}">
+                                    <Button.Tag><TextBlock Text="123" FontSize="12" FontWeight="SemiBold"/></Button.Tag>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE774;" Content="Idioma" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu ItemsSource="{x:Static vm:WriterViewModel.Languages}" DisplayMemberPath="DisplayName">
+                                            <ContextMenu.ItemContainerStyle>
+                                                <Style TargetType="MenuItem">
+                                                    <Setter Property="Command" Value="{Binding DataContext.SetLanguageCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                                    <Setter Property="CommandParameter" Value="{Binding}"/>
+                                                </Style>
+                                            </ContextMenu.ItemContainerStyle>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Comentarios" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE90A;" Content="Nuevo" Command="{Binding NewCommentCommand}"/>
+                                <StackPanel>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE76B;" Content="Anterior" Command="{Binding GoToCommentCommand}" CommandParameter="previous"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE76C;" Content="Siguiente" Command="{Binding GoToCommentCommand}" CommandParameter="next"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE74D;" Content="Eliminar todos" Command="{Binding DeleteAllCommentsCommand}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Seguimiento" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE70F;" Content="Control de&#x0a;cambios" Command="{Binding ToggleTrackChangesCommand}"
+                                        ui:RibbonProps.IsActive="{Binding TrackChangesEnabled}" ToolTip="Marcar inserciones y eliminaciones (Ctrl+Mayús+E)"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Cambios" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8FB;" Content="Aceptar" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Aceptar este cambio" Command="{Binding AcceptChangeCommand}" CommandParameter="one"/>
+                                            <MenuItem Header="Aceptar todos los cambios" Command="{Binding AcceptChangeCommand}" CommandParameter="all"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE711;" Content="Rechazar" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Rechazar este cambio" Command="{Binding RejectChangeCommand}" CommandParameter="one"/>
+                                            <MenuItem Header="Rechazar todos los cambios" Command="{Binding RejectChangeCommand}" CommandParameter="all"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <StackPanel>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE76B;" Content="Anterior" Command="{Binding GoToChangeCommand}" CommandParameter="previous"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE76C;" Content="Siguiente" Command="{Binding GoToChangeCommand}" CommandParameter="next"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Vista ─────────── -->
+                <TabItem Header="Vista">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Vistas" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE736;" Content="Modo&#x0a;lectura" Command="{Binding ReadingModeCommand}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8FF;" Content="Vista&#x0a;previa" Command="{Binding PrintPreviewCommand}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE749;" Content="Imprimir" Command="{Binding PrintCommand}" ToolTip="Imprimir (Ctrl+P)"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Mostrar" Style="{StaticResource R.Group}">
+                            <StackPanel>
+                                <CheckBox Content="Panel de navegación" IsChecked="{Binding ShowNavigation}" Margin="4,3"/>
+                                <CheckBox Content="Panel de comentarios" IsChecked="{Binding ShowComments}" Margin="4,3"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Zoom" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE71F;" Content="Alejar" Command="{Binding ZoomByCommand}" CommandParameter="-0.1"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8A3;" Content="Acercar" Command="{Binding ZoomByCommand}" CommandParameter="0.1"/>
+                                <Button Style="{StaticResource R.Large}" Content="100 %" Command="{Binding ZoomToCommand}" CommandParameter="1">
+                                    <Button.Tag><TextBlock Text="1:1" FontSize="12" FontWeight="SemiBold"/></Button.Tag>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE740;" Content="Ancho de&#x0a;página" Command="{Binding FitWidthCommand}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+                <!-- ─────────── IA ─────────── -->
+                <TabItem Header="IA">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Asistente" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE99A;" Content="Asistente" Command="{Binding AssistantCommand}" CommandParameter="panel"
+                                        ToolTip="Abre el panel del asistente de IA (Alt+A)"/>
+                                <StackPanel>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE70F;" Content="Redactar" Command="{Binding AssistantCommand}" CommandParameter="draft"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8BC;" Content="Resumir" Command="{Binding AssistantCommand}" CommandParameter="summarize"/>
+                                    <Button Style="{StaticResource R.Small}" Tag="&#xE8FB;" Content="Corregir" Command="{Binding AssistantCommand}" CommandParameter="proofread"/>
+                                </StackPanel>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xF2B7;" Content="Traducir" Command="{Binding AssistantCommand}" CommandParameter="translate"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8F2;" Content="Preguntar" Command="{Binding AssistantCommand}" CommandParameter="chat"
+                                        ToolTip="Conversación con la IA sobre el documento"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+        </Border>
+
+        <!-- ═══════════════════════════ Cuerpo ═══════════════════════════ -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Panel de navegación -->
+            <Border Width="230" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0"
+                    Visibility="{Binding ShowNavigation, Converter={StaticResource BoolVis}}" Padding="10">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Navegación" FontWeight="SemiBold" FontSize="14" Margin="2,0,0,8" Foreground="{DynamicResource Brush.Text}"/>
+                    <TextBox DockPanel.Dock="Top" Text="{Binding NavigationSearch, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" ToolTip="Buscar en el documento (Entrar)">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Return" Command="{Binding NavigationFindCommand}"/>
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <TextBlock DockPanel.Dock="Top" Text="Títulos" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="2,0,0,4"/>
+                    <ListBox ItemsSource="{Binding Headings}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Brush.Text}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Text}" Margin="{Binding Indent}" TextTrimming="CharacterEllipsis" Cursor="Hand" Padding="2,3"
+                                           ToolTip="{Binding Text}">
+                                    <TextBlock.InputBindings>
+                                        <MouseBinding MouseAction="LeftClick"
+                                                      Command="{Binding DataContext.GoToHeadingCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                      CommandParameter="{Binding}"/>
+                                    </TextBlock.InputBindings>
+                                </TextBlock>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- Página -->
+            <ScrollViewer x:Name="PageScroller" Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                          Background="{DynamicResource Brush.TabStrip}" Focusable="False">
+                <Grid x:Name="ZoomHost" HorizontalAlignment="Center" Margin="32,24,32,48">
+                    <Grid.LayoutTransform>
+                        <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}"/>
+                    </Grid.LayoutTransform>
+                    <!-- Sombra simple (sin efectos costosos para equipos modestos) -->
+                    <Border Background="#22000000" Margin="3,3,-3,-3" CornerRadius="2"/>
+                    <AdornerDecorator>
+                        <Border x:Name="Paper" Background="White" Width="{Binding PageWidth}" MinHeight="{Binding PageHeight}"
+                                BorderBrush="#D0D0D0" BorderThickness="1">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="{Binding MarginTop, Converter={x:Static v:DoubleToGridLength.Instance}}"/>
+                                    <RowDefinition/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="{Binding MarginBottom, Converter={x:Static v:DoubleToGridLength.Instance}}"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Encabezado (doble clic para editar) -->
+                                <Border Background="Transparent" Cursor="Hand" ToolTip="Doble clic para editar el encabezado" MouseLeftButtonDown="OnHeaderFooterClick">
+                                    <Grid Margin="{Binding PageTextPadding}">
+                                        <TextBlock Text="{Binding HeaderPreview}" Foreground="#808080" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding ColumnsText}" Foreground="#2B579A" FontSize="10" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,8,0,0"/>
+                                    </Grid>
+                                </Border>
+
+                                <RichTextBox x:Name="TextArea" Grid.Row="1" Padding="{Binding PageTextPadding}" BorderThickness="0" Background="Transparent"
+                                             Foreground="Black" AcceptsTab="True" AcceptsReturn="True" IsDocumentEnabled="False"
+                                             VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                             SpellCheck.IsEnabled="False" SelectionBrush="#3D7FD6" SelectionOpacity="0.35"
+                                             CaretBrush="Black" FocusVisualStyle="{x:Null}" MinHeight="200"/>
+
+                                <!-- Notas al pie -->
+                                <StackPanel Grid.Row="2" Margin="{Binding PageTextPadding}"
+                                            Visibility="{Binding Footnotes.Count, Converter={x:Static v:CountToVisibility.Instance}}">
+                                    <Border Width="160" Height="1" Background="#A0A0A0" HorizontalAlignment="Left" Margin="0,10,0,6"/>
+                                    <ItemsControl x:Name="FootnoteList" ItemsSource="{Binding Footnotes}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,1">
+                                                    <TextBlock Text="{Binding Number}" FontSize="9" Foreground="Black" VerticalAlignment="Top" Margin="0,2,4,0"/>
+                                                    <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="{StaticResource Writer.Icons}" FontSize="8" Padding="4" Background="Transparent"
+                                                            BorderThickness="0" Foreground="Gray" Cursor="Hand" ToolTip="Eliminar nota"
+                                                            Command="{Binding DataContext.DeleteFootnoteCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
+                                                    <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" FontSize="11" BorderThickness="0" Background="Transparent"
+                                                             Foreground="Black" TextWrapping="Wrap" AcceptsReturn="False" Tag="footnote"/>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- Pie de página -->
+                                <Border Grid.Row="3" Background="Transparent" Cursor="Hand" ToolTip="Doble clic para editar el pie de página" MouseLeftButtonDown="OnHeaderFooterClick">
+                                    <TextBlock Text="{Binding FooterPreview}" Margin="{Binding PageTextPadding}" Foreground="#808080" FontSize="12"
+                                               VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </AdornerDecorator>
+                </Grid>
+            </ScrollViewer>
+
+            <!-- Panel de comentarios -->
+            <Border Grid.Column="2" Width="270" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1,0,0,0"
+                    Visibility="{Binding ShowComments, Converter={StaticResource BoolVis}}" Padding="10">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource R.Small}" Tag="&#xE711;" Click="OnCloseComments" ToolTip="Cerrar"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource R.Small}" Tag="&#xE710;" Content="Nuevo" Command="{Binding NewCommentCommand}"/>
+                        <TextBlock Text="Comentarios" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text}"/>
+                    </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Seleccione texto y pulse «Nuevo». Los comentarios se guardan en el .docx y Word los muestra."
+                               TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,8"
+                               Visibility="{Binding Comments.Count, Converter={x:Static v:CountToVisibility.Instance}, ConverterParameter=invert}"/>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="CommentList" ItemsSource="{Binding Comments}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                                            CornerRadius="6" Padding="10,8" Margin="0,0,0,8" Cursor="Hand">
+                                        <Border.InputBindings>
+                                            <MouseBinding MouseAction="LeftClick"
+                                                          Command="{Binding DataContext.RevealCommentCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                          CommandParameter="{Binding}"/>
+                                        </Border.InputBindings>
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <Border Width="26" Height="26" CornerRadius="13" Background="{StaticResource Writer.Accent}" Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding Initials}" Foreground="White" FontSize="11" FontWeight="SemiBold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource R.Small}" Tag="&#xE74D;" ToolTip="Eliminar comentario"
+                                                        Command="{Binding DataContext.DeleteCommentCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}"/>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Author}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text}"/>
+                                                    <TextBlock Text="{Binding Date, StringFormat='{}{0:d MMM yyyy, HH:mm}'}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding Quote, StringFormat='«{0}»'}" FontStyle="Italic" FontSize="11" Margin="0,6,0,4"
+                                                       Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap"/>
+                                            <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="40"
+                                                     Tag="comment"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- La versión de Windows 10 da acceso al OCR integrado de Windows (Windows.Media.Ocr), sin descargas. -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>NovaOffice.Pdf</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NovaOffice.Core\NovaOffice.Core.csproj" />
+    <ProjectReference Include="..\NovaOffice.Proofing\NovaOffice.Proofing.csproj" />
+    <ProjectReference Include="..\NovaOffice.UI\NovaOffice.UI.csproj" />
+    <ProjectReference Include="..\NovaOffice.Pdf.Engine\NovaOffice.Pdf.Engine.csproj" />
+    <ProjectReference Include="..\NovaOffice.Writer\NovaOffice.Writer.csproj" />
+    <ProjectReference Include="..\NovaOffice.Calc.Engine\NovaOffice.Calc.Engine.csproj" />
+    <ProjectReference Include="..\NovaOffice.Slides.Engine\NovaOffice.Slides.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NovaOffice.Pdf.Tests" />
+  </ItemGroup>
+
+</Project>

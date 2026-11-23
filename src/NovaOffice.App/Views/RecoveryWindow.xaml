@@ -1,0 +1,24 @@
+<Window x:Class="NovaOffice.App.Views.RecoveryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:NovaOffice.App.Views"
+        xmlns:s="clr-namespace:NovaOffice.App.Services"
+        Title="{s:Tr Nav_Recovered}" Width="680" SizeToContent="Height" MaxHeight="720"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
+        FontFamily="{StaticResource Font.UI}" FontSize="13" UseLayoutRounding="True"
+        Background="{DynamicResource Brush.Window}" Foreground="{DynamicResource Brush.Text}">
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="0,1,0,0" Padding="20,12">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Style="{StaticResource Button.Secondary}" Content="{s:Tr Recovery_Later}" Margin="0,0,8,0"
+                        Click="OnLater" IsCancel="True"/>
+                <Button Style="{StaticResource Button.Primary}" Content="{s:Tr Recovery_RestoreAll}"
+                        Command="{Binding RestoreAllCommand}" IsDefault="True"/>
+            </StackPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <v:RecoveryView Margin="24,22,24,12"/>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

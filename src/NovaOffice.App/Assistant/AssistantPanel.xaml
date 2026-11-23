@@ -1,0 +1,276 @@
+<UserControl x:Class="NovaOffice.App.Assistant.AssistantPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:a="clr-namespace:NovaOffice.App.Assistant"
+             FontFamily="Segoe UI" FontSize="12.5"
+             Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolVis"/>
+        <a:InverseBoolConverter x:Key="Not"/>
+        <a:NonEmptyVisibilityConverter x:Key="NonEmpty"/>
+        <Style x:Key="Primary" TargetType="Button">
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style x:Key="Plain" TargetType="Button">
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+        </Style>
+        <Style x:Key="Box" TargetType="TextBox">
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+        </Style>
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,10,0,4"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel>
+        <!-- Encabezado: estado del modelo -->
+        <Border DockPanel.Dock="Top" Padding="12,10" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Background="Transparent" BorderThickness="0"
+                        Padding="6" Cursor="Hand" ToolTip="Configurar el asistente (proveedor y modelo)" Command="{Binding OpenSettingsCommand}"/>
+                <Button DockPanel.Dock="Right" Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Background="Transparent" BorderThickness="0"
+                        Padding="6" Cursor="Hand" ToolTip="Volver a comprobar" Command="{Binding RefreshStatusCommand}"/>
+                <StackPanel>
+                    <TextBlock Text="Asistente de IA" FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusText}"/>
+                    <TextBlock Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis">
+                        <Run Text="Documento: "/><Run Text="{Binding DocumentName, Mode=OneWay}"/>
+                    </TextBlock>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Mensajes y progreso -->
+        <StackPanel DockPanel.Dock="Bottom" Margin="12,6,12,10">
+            <DockPanel Visibility="{Binding IsBusy, Converter={StaticResource BoolVis}}" Margin="0,0,0,6">
+                <Button DockPanel.Dock="Right" Content="Detener" Style="{StaticResource Plain}" Margin="6,0,0,0" Command="{Binding CancelCommand}"/>
+                <ProgressBar IsIndeterminate="True" Height="4" VerticalAlignment="Center"/>
+            </DockPanel>
+            <Border Background="{DynamicResource Brush.DangerSoft}" CornerRadius="4" Padding="8,6" Visibility="{Binding ErrorMessage, Converter={StaticResource NonEmpty}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Danger}"/>
+                    <TextBlock Margin="0,4,0,0"><Hyperlink Command="{Binding OpenSettingsCommand}">Abrir la configuración del asistente</Hyperlink></TextBlock>
+                </StackPanel>
+            </Border>
+            <TextBlock Text="{Binding InfoMessage}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" Visibility="{Binding InfoMessage, Converter={StaticResource NonEmpty}}"/>
+        </StackPanel>
+
+        <Grid>
+            <TextBlock Text="Abra un documento para usar el asistente." Margin="16" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}"
+                       Visibility="{Binding HasTarget, Converter={StaticResource BoolVis}, ConverterParameter=invert}" x:Name="NoDocument"/>
+            <TabControl SelectedIndex="{Binding SelectedTab}" BorderThickness="0" Background="Transparent" Padding="12,8"
+                        Visibility="{Binding HasTarget, Converter={StaticResource BoolVis}}">
+
+                <!-- ─────────── Redactar ─────────── -->
+                <TabItem Header="Redactar">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Text="¿Qué quiere hacer?" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                            <ComboBox ItemsSource="{x:Static a:AssistantViewModel.WritingOptions}" DisplayMemberPath="Label" SelectedItem="{Binding SelectedWriting}"/>
+                            <TextBlock Text="Indicaciones (tema, destinatario, extensión…)" Style="{StaticResource Caption}"/>
+                            <TextBox Text="{Binding Instruction, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Box}" MinHeight="54" MaxHeight="120"/>
+                            <TextBlock Text="Las acciones sobre texto usan la selección o, si no hay, todo el documento." Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" FontSize="11.5" Margin="0,4"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <Button Content="Generar" Style="{StaticResource Primary}" Command="{Binding GenerateWritingCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}"/>
+                                <Button Content="Otra versión" Style="{StaticResource Plain}" Command="{Binding AnotherVersionCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}"/>
+                            </StackPanel>
+                            <TextBlock Text="Resultado (puede editarlo antes de usarlo)" Style="{StaticResource Caption}"/>
+                        </StackPanel>
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="{Binding InsertLabel}" Style="{StaticResource Primary}" Command="{Binding InsertOutputCommand}"/>
+                            <Button Content="Reemplazar" Style="{StaticResource Plain}" Command="{Binding ReplaceWithOutputCommand}" IsEnabled="{Binding CanReplace}" ToolTip="Reemplaza la selección"/>
+                            <Button Content="Copiar" Style="{StaticResource Plain}" Command="{Binding CopyOutputCommand}"/>
+                        </StackPanel>
+                        <TextBox Text="{Binding Output, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Box}" MinHeight="120"/>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- ─────────── Corregir ─────────── -->
+                <TabItem Header="Corregir">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Text="Revisa gramática, estilo y claridad. Cada cambio se puede aceptar o rechazar." TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}"/>
+                            <CheckBox Content="Sólo la selección" IsChecked="{Binding ReviewSelectionOnly}" Margin="0,8,0,0"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,4">
+                                <Button Content="Revisar" Style="{StaticResource Primary}" Command="{Binding ReviewCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}"/>
+                                <Button Content="Marcar todo" Style="{StaticResource Plain}" Command="{Binding SetAllSuggestionsCommand}" CommandParameter="true"/>
+                                <Button Content="Desmarcar" Style="{StaticResource Plain}" Command="{Binding SetAllSuggestionsCommand}" CommandParameter="false"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <Button DockPanel.Dock="Bottom" Content="Aplicar los cambios marcados" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding ApplySuggestionsCommand}"/>
+                        <ListBox ItemsSource="{Binding Suggestions}" BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}" Background="Transparent"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="2,6">
+                                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Accepted}" VerticalAlignment="Top" Margin="0,2,8,0" ToolTip="Aceptar este cambio"/>
+                                        <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Background="Transparent" BorderThickness="0"
+                                                VerticalAlignment="Top" ToolTip="Rechazar" Cursor="Hand"
+                                                Command="{Binding DataContext.RejectSuggestionCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/>
+                                        <StackPanel>
+                                            <TextBlock TextWrapping="Wrap">
+                                                <Run Text="{Binding Correction.Original, Mode=OneWay}" TextDecorations="Strikethrough" Foreground="{DynamicResource Brush.Danger}"/>
+                                                <Run Text=" → "/>
+                                                <Run Text="{Binding Correction.Replacement, Mode=OneWay}" Foreground="{DynamicResource Brush.Success}" FontWeight="SemiBold"/>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Correction.Reason}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" FontSize="11.5"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- ─────────── Traducir ─────────── -->
+                <TabItem Header="Traducir">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Text="Traducir al:" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                            <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding TargetLanguage}" IsEditable="True" Text="{Binding TargetLanguage, UpdateSourceTrigger=LostFocus}"/>
+                            <RadioButton Content="La selección" Margin="0,8,0,0" IsChecked="{Binding TranslateSelectionOnly}"/>
+                            <RadioButton Content="Todo el documento (conservando el formato)" Margin="0,4,0,0" IsChecked="{Binding TranslateSelectionOnly, Converter={StaticResource Not}}"/>
+                            <Button Content="Traducir" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,10,0,0" Command="{Binding TranslateCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}"/>
+                            <ProgressBar Height="4" Margin="0,8,0,0" Maximum="1" Value="{Binding Progress}" Visibility="{Binding IsBusy, Converter={StaticResource BoolVis}}"/>
+                            <Border Margin="0,10,0,0" Padding="8" CornerRadius="4" Background="{DynamicResource Brush.AccentSoft}" Visibility="{Binding PendingTranslationText, Converter={StaticResource NonEmpty}}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding PendingTranslationText}" TextWrapping="Wrap"/>
+                                    <Button Content="Aplicar traducción" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding ApplyTranslationCommand}"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding TranslatedText, Converter={StaticResource NonEmpty}}">
+                            <Button Content="Reemplazar la selección" Style="{StaticResource Primary}" Command="{Binding ReplaceWithTranslationCommand}" IsEnabled="{Binding CanReplace}"/>
+                            <Button Content="{Binding InsertLabel}" Style="{StaticResource Plain}" Command="{Binding InsertTranslationCommand}"/>
+                        </StackPanel>
+                        <TextBox Text="{Binding TranslatedText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Box}" Margin="0,10,0,0"
+                                 Visibility="{Binding TranslatedText, Converter={StaticResource NonEmpty}}"/>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- ─────────── Preguntar ─────────── -->
+                <TabItem Header="Preguntar">
+                    <DockPanel>
+                        <CheckBox DockPanel.Dock="Top" Content="Usar el documento como contexto" IsChecked="{Binding UseDocument}" Margin="0,0,0,6"/>
+                        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0">
+                                <Button Content="Enviar" Style="{StaticResource Primary}" Command="{Binding SendChatCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}" IsDefault="False"/>
+                                <Button Content="{Binding InsertLabel}" Style="{StaticResource Plain}" Command="{Binding InsertAnswerCommand}" ToolTip="Usa la última respuesta"/>
+                                <Button Content="Nueva conversación" Style="{StaticResource Plain}" Command="{Binding ClearChatCommand}"/>
+                            </StackPanel>
+                            <TextBox x:Name="ChatBox" Text="{Binding ChatInput, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Box}" MinHeight="48" MaxHeight="110"
+                                     PreviewKeyDown="OnChatKey" ToolTip="Entrar envía; Mayús+Entrar, salto de línea"/>
+                        </DockPanel>
+                        <ScrollViewer x:Name="ChatScroll" VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <ItemsControl ItemsSource="{Binding Messages}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Margin="0,4" Padding="8,6" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource Brush.SurfaceAlt}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsUser}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Who}" FontWeight="SemiBold" FontSize="11.5"/>
+                                                    <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Brush.Text}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Border Margin="0,4" Padding="8,6" CornerRadius="6" Background="{DynamicResource Brush.SurfaceAlt}" Visibility="{Binding StreamingAnswer, Converter={StaticResource NonEmpty}}">
+                                    <TextBlock Text="{Binding StreamingAnswer}" TextWrapping="Wrap"/>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- ─────────── Pestaña propia del módulo ─────────── -->
+                <TabItem Header="{Binding ModuleTabHeader}" Visibility="{Binding HasModuleTab, Converter={StaticResource BoolVis}}">
+                    <Grid>
+                        <!-- NovaCalc -->
+                        <DockPanel Visibility="{Binding IsCalc, Converter={StaticResource BoolVis}}">
+                            <StackPanel DockPanel.Dock="Top">
+                                <TextBlock Text="Describa el cálculo (o la pregunta sobre los datos)" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                                <TextBox Text="{Binding FormulaRequest, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Box}" MinHeight="48"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="Generar fórmula" Style="{StaticResource Primary}" Command="{Binding GenerateFormulaCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}"/>
+                                </StackPanel>
+                                <Border Margin="0,8,0,0" Padding="8" CornerRadius="4" Background="{DynamicResource Brush.SurfaceAlt}" Visibility="{Binding FormulaResult, Converter={StaticResource NonEmpty}}">
+                                    <StackPanel>
+                                        <TextBox Text="{Binding FormulaResult, UpdateSourceTrigger=PropertyChanged}" FontFamily="Consolas" FontSize="13" BorderThickness="0" Background="Transparent" TextWrapping="Wrap"/>
+                                        <Button Content="Escribir en la celda activa" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,6,0,0" Command="{Binding InsertFormulaCommand}"/>
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button Content="Explicar la fórmula de la celda" Style="{StaticResource Plain}" Command="{Binding ExplainFormulaCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}"/>
+                                    <Button Content="Analizar la selección" Style="{StaticResource Plain}" Command="{Binding AnalyzeDataCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <Button DockPanel.Dock="Bottom" Content="Insertar en la hoja" Style="{StaticResource Plain}" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding InsertAnalysisCommand}"
+                                    Visibility="{Binding Analysis, Converter={StaticResource NonEmpty}}"/>
+                            <TextBox Text="{Binding Analysis, Mode=OneWay}" IsReadOnly="True" Style="{StaticResource Box}" Margin="0,10,0,0"
+                                     Visibility="{Binding Analysis, Converter={StaticResource NonEmpty}}"/>
+                        </DockPanel>
+
+                        <!-- NovaSlides -->
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsSlides, Converter={StaticResource BoolVis}}">
+                            <StackPanel>
+                                <TextBlock Text="Crear una presentación" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                                <TextBox Text="{Binding Topic, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Box}" MinHeight="40" ToolTip="Tema de la presentación"/>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="70"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Diapositivas:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <ComboBox Grid.Column="1" ItemsSource="{Binding SlideCounts}" SelectedItem="{Binding SlideCount}"/>
+                                    <TextBlock Grid.Column="2" Text="Basada en:" VerticalAlignment="Center" Margin="10,0,6,0"/>
+                                    <ComboBox Grid.Column="3" ItemsSource="{Binding Sources}" DisplayMemberPath="Name" SelectedItem="{Binding SelectedSource}" DropDownOpened="OnSourcesOpened"/>
+                                </Grid>
+                                <Button Content="Proponer diapositivas" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding GenerateOutlineCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}"/>
+                                <ItemsControl ItemsSource="{Binding Outline}" Margin="0,8,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Margin="0,3" Padding="8,6" CornerRadius="4" Background="{DynamicResource Brush.SurfaceAlt}">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                    <ItemsControl ItemsSource="{Binding Bullets}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate><TextBlock Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}"/></DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="Crear diapositivas" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,6,0,0" Command="{Binding CreateSlidesCommand}"/>
+
+                                <TextBlock Text="Notas del orador de la diapositiva actual" Style="{StaticResource Caption}" Margin="0,16,0,4"/>
+                                <Button Content="Redactar notas" Style="{StaticResource Plain}" HorizontalAlignment="Left" Command="{Binding GenerateNotesCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}"/>
+                                <TextBox Text="{Binding NotesDraft, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Box}" MinHeight="90" Margin="0,6,0,0"/>
+                                <Button Content="Usar como notas" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,6,0,0" Command="{Binding UseNotesCommand}"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </TabItem>
+            </TabControl>
+        </Grid>
+    </DockPanel>
+</UserControl>

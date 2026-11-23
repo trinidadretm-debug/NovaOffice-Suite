@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>NovaOffice.Pdf.Engine</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Renderizado, texto y edición de contenido: PDFium (BSD-3/Apache-2.0), binarios de bblanchon (MIT). -->
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="159.0.8152" />
+    <!-- Estructura, cifrado y firma: PDFsharp (MIT). -->
+    <PackageReference Include="PDFsharp-WPF" Version="6.2.4" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NovaOffice.Core\NovaOffice.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NovaOffice.Pdf.Tests" />
+  </ItemGroup>
+
+</Project>

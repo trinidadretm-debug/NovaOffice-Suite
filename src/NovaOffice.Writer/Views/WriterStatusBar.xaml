@@ -1,0 +1,72 @@
+<UserControl x:Class="NovaOffice.Writer.Views.WriterStatusBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:NovaOffice.Writer.ViewModels"
+             xmlns:v="clr-namespace:NovaOffice.Writer.Views"
+             xmlns:ui="clr-namespace:NovaOffice.UI.Ribbon;assembly=NovaOffice.UI"
+             Foreground="White" FontSize="12">
+    <UserControl.Resources>
+        <Style x:Key="StatusButton" TargetType="ButtonBase">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="8,1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ButtonBase">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="3">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#30FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="ToggleButton.IsChecked" Value="False">
+                                <Setter Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel Orientation="Horizontal">
+        <Button Style="{StaticResource StatusButton}" Content="{Binding WordsText}" Command="{Binding WordCountCommand}" ToolTip="Contar palabras"/>
+        <TextBlock Text="{Binding ChangesText}" VerticalAlignment="Center" Margin="8,0" Foreground="#FFE08A"/>
+        <Button Style="{StaticResource StatusButton}" ui:RibbonProps.OpensMenu="True" ToolTip="Idioma de revisión">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding LanguageText}"/>
+            </StackPanel>
+            <Button.ContextMenu>
+                <ContextMenu ItemsSource="{x:Static vm:WriterViewModel.Languages}" DisplayMemberPath="DisplayName">
+                    <ContextMenu.ItemContainerStyle>
+                        <Style TargetType="MenuItem">
+                            <Setter Property="Command" Value="{Binding DataContext.SetLanguageCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                            <Setter Property="CommandParameter" Value="{Binding}"/>
+                        </Style>
+                    </ContextMenu.ItemContainerStyle>
+                </ContextMenu>
+            </Button.ContextMenu>
+        </Button>
+        <ToggleButton Style="{StaticResource StatusButton}" IsChecked="{Binding SpellEnabled}" ToolTip="Activar o desactivar la revisión ortográfica y gramatical">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="ABC✓" FontWeight="SemiBold" Margin="0,0,5,0"/>
+                <TextBlock Text="{Binding SpellStatusText}"/>
+            </StackPanel>
+        </ToggleButton>
+        <ToggleButton Style="{StaticResource StatusButton}" IsChecked="{Binding AutoCorrectEnabled}" ToolTip="Activar o desactivar la autocorrección al escribir">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE8D2;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                <TextBlock Text="Autocorrección"/>
+            </StackPanel>
+        </ToggleButton>
+        <Button Style="{StaticResource StatusButton}" Content="−" FontSize="14" Command="{Binding ZoomByCommand}" CommandParameter="-0.1" ToolTip="Alejar"/>
+        <Slider Width="90" Minimum="0.3" Maximum="3" Value="{Binding Zoom}" VerticalAlignment="Center" Focusable="False"
+                SmallChange="0.1" LargeChange="0.25" IsMoveToPointEnabled="True"/>
+        <Button Style="{StaticResource StatusButton}" Content="+" FontSize="13" Command="{Binding ZoomByCommand}" CommandParameter="0.1" ToolTip="Acercar"/>
+        <Button Style="{StaticResource StatusButton}" Content="{Binding ZoomText}" Command="{Binding ZoomToCommand}" CommandParameter="1" ToolTip="Restablecer al 100 %"/>
+    </StackPanel>
+</UserControl>

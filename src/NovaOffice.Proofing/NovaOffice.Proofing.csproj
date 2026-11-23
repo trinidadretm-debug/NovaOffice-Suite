@@ -1,0 +1,23 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WeCantSpell.Hunspell" Version="7.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NovaOffice.Core\NovaOffice.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Diccionarios Hunspell (RLA-ES y SCOWL vía LibreOffice). Licencias en la misma carpeta. -->
+    <None Include="Dictionaries\*.*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>Dictionaries\%(Filename)%(Extension)</Link>
+    </None>
+  </ItemGroup>
+
+</Project>

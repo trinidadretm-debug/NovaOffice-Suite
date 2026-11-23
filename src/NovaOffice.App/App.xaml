@@ -1,0 +1,17 @@
+﻿<Application x:Class="NovaOffice.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="clr-namespace:NovaOffice.App.Services"
+             ShutdownMode="OnMainWindowClose">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- Índice 0: tema activo (ThemeService lo reemplaza en caliente). -->
+                <ResourceDictionary Source="Themes/Light.xaml"/>
+                <ResourceDictionary Source="Themes/Controls.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <s:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
+            <s:BoolToVisibilityConverter x:Key="InverseBoolToVisibility" Invert="True"/>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

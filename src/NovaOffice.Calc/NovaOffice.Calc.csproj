@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>NovaOffice.Calc</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NovaOffice.Core\NovaOffice.Core.csproj" />
+    <ProjectReference Include="..\NovaOffice.Pdf.Engine\NovaOffice.Pdf.Engine.csproj" />
+    <ProjectReference Include="..\NovaOffice.Proofing\NovaOffice.Proofing.csproj" />
+    <ProjectReference Include="..\NovaOffice.Calc.Engine\NovaOffice.Calc.Engine.csproj" />
+    <ProjectReference Include="..\NovaOffice.UI\NovaOffice.UI.csproj" />
+  </ItemGroup>
+
+</Project>
