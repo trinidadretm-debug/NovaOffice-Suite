@@ -46,11 +46,18 @@ public partial class App : Application
             return;
         }
 
+        // Compilación JIT en paralelo guiada por un perfil del arranque anterior: los siguientes
+        // inicios compilan de antemano, en otros núcleos, el código que se va a necesitar.
+        EnableStartupProfile();
+
         // 2) Servicios del núcleo (limpieza tras apagón, base de datos, autoguardado…).
+        var startup = System.Diagnostics.Stopwatch.StartNew();
         _core = new CoreServices(AppPaths.CreateDefault());
+        var tCore = startup.ElapsedMilliseconds;
         Localizer.Instance.Initialize(Path.Combine(AppContext.BaseDirectory, "Languages"), _core.Settings.Current.UiLanguage);
         Theme.Apply(_core.Settings.Current.Theme);
         var proofing = RegisterModules(_core, this);
+        var tModules = startup.ElapsedMilliseconds;
 
         // Asistente de IA: si no hay modelo, la suite funciona igual y el panel lo explica.
         var core = _core;
@@ -71,7 +78,11 @@ public partial class App : Application
         // 3) Ventana principal.
         var dialogs = new DialogService();
         _main = new MainViewModel(_core, dialogs, Theme, _ai);
+        var tViewModel = startup.ElapsedMilliseconds;
         var window = new MainWindow(_main);
+        var tWindow = startup.ElapsedMilliseconds;
+        window.ContentRendered += (_, _) =>
+            AppLog.Info($"Arranque: núcleo {tCore} ms, módulos {tModules - tCore} ms, inicio {tViewModel - tModules} ms, ventana {tWindow - tViewModel} ms, primer dibujo {startup.ElapsedMilliseconds - tWindow} ms, total {startup.ElapsedMilliseconds} ms");
         window.SourceInitialized += (_, _) => Theme.ApplyTitleBar(window);
         MainWindow = window;
         window.Show();
@@ -86,6 +97,24 @@ public partial class App : Application
             ShowRecoveryIfNeeded();
             HandleArguments(e.Args, activate: false);
         });
+    }
+
+    private static void EnableStartupProfile()
+    {
+        try
+        {
+            var root = Environment.GetEnvironmentVariable("NOVAOFFICE_DATA_DIR") is { Length: > 0 } custom
+                ? custom
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaOffice");
+            var folder = Path.Combine(root, "Cache");
+            Directory.CreateDirectory(folder);
+            System.Runtime.ProfileOptimization.SetProfileRoot(folder);
+            System.Runtime.ProfileOptimization.StartProfile("arranque.jitprofile");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Sin perfil el arranque es igual de correcto, sólo un poco más lento.
+        }
     }
 
     /// <summary>Registra las aplicaciones incluidas en esta compilación.</summary>

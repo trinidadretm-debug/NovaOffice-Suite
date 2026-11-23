@@ -130,8 +130,10 @@ Suite ofimática nativa para Windows 10/11 (C# · .NET 8 · WPF · MVVM) pensada
 
 ## Limitaciones conocidas
 
-- **Compatibilidad con Microsoft Office**: .docx, .xlsx y .pptx pasan el validador oficial de Open XML, pero no se han
-  abierto en Word, Excel ni PowerPoint durante el desarrollo (ver «Pruebas recomendadas»).
+- **Compatibilidad con Microsoft Office y Google**: se guarda en los formatos estándar .docx, .xlsx, .pptx y .pdf, que
+  Word, Excel, PowerPoint y Google Docs, Hojas de cálculo y Presentaciones abren directamente. Los archivos pasan
+  el validador oficial de Open XML, pero no se han abierto en esos programas durante el desarrollo (ver «Pruebas
+  recomendadas»).
 - **NovaPDF**: al editar el contenido de una página de un PDF de otro programa que use degradados, estos pueden verse
   como color sólido (se avisa antes). Ocultar datos y la exportación a PDF/A desde NovaPDF convierten las páginas en
   imagen con el texto como capa invisible. La conversión a Word, Excel y PowerPoint es aproximada. El OCR usa el de

@@ -13,7 +13,12 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = viewModel;
-        AssistantHost.Content = new Assistant.AssistantPanel(viewModel.Assistant);
+        // El panel del asistente se construye la primera vez que se abre (arranque más rápido).
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.IsAssistantOpen) && viewModel.IsAssistantOpen && AssistantHost.Content is null)
+                AssistantHost.Content = new Assistant.AssistantPanel(viewModel.Assistant);
+        };
         DragEnter += OnDragOver;
         DragOver += OnDragOver;
         DragLeave += (_, _) => ViewModel.IsDragOver = false;

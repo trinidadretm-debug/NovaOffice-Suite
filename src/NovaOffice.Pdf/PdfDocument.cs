@@ -27,8 +27,11 @@ public sealed class PdfServices
     public Func<string, Task>? OpenInSuite { get; init; }
 }
 
-/// <summary>Deshacer: cada cambio guarda los bytes del PDF antes y después (el PDF es inmutable entre cambios).</summary>
-internal sealed class PdfChange(string description, PdfDocument document, byte[] before, byte[] after) : IUndoableAction
+/// <summary>
+/// Deshacer: cada cambio guarda el estado del PDF antes y después (el PDF es inmutable entre cambios).
+/// Los estados antiguos se pasan a disco para que muchas ediciones de un PDF grande no agoten la memoria.
+/// </summary>
+internal sealed class PdfChange(string description, PdfDocument document, PdfSnapshot before, PdfSnapshot after) : IUndoableAction
 {
     public string Description { get; } = description;
     public void Undo() => document.Restore(before);
@@ -105,6 +108,16 @@ public sealed class PdfDocument : IDocumentTab, IDisposable, IAssistantTarget, I
     }
 
     /// <summary>Sustituye el contenido sin registrar deshacer (lo usan deshacer/rehacer).</summary>
+    private readonly PdfUndoStore _undoStore = new();
+    private PdfSnapshot? _current;
+
+    internal void Restore(PdfSnapshot snapshot)
+    {
+        Restore(snapshot.Get());
+        _current = snapshot;
+        _undoStore.Trim(_current);
+    }
+
     internal void Restore(byte[] bytes)
     {
         var old = Pdfium;
@@ -148,8 +161,10 @@ public sealed class PdfDocument : IDocumentTab, IDisposable, IAssistantTarget, I
             Mouse.Done();
         }
         if (ReferenceEquals(after, before)) return false;
-        Undo.Push(new PdfChange(description, this, before, after));
-        Restore(after);
+        var beforeSnapshot = _current ?? _undoStore.Add(before);
+        var afterSnapshot = _undoStore.Add(after);
+        Undo.Push(new PdfChange(description, this, beforeSnapshot, afterSnapshot));
+        Restore(afterSnapshot);
         return true;
     }
 
@@ -210,7 +225,11 @@ public sealed class PdfDocument : IDocumentTab, IDisposable, IAssistantTarget, I
         });
     }
 
-    public void Dispose() => Pdfium.Dispose();
+    public void Dispose()
+    {
+        Pdfium.Dispose();
+        _undoStore.Dispose();
+    }
 }
 
 /// <summary>Cursor de espera durante operaciones largas.</summary>

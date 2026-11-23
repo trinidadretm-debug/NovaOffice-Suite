@@ -192,11 +192,18 @@ public sealed partial class PdfViewModel : ObservableObject, IPdfViewerHost
         var version = ++_thumbVersion;
         var doc = Doc;
         var sizes = doc.GetPageSizes();
-        Thumbs.Clear();
+        // Se reutilizan las miniaturas existentes (conservan su imagen hasta que llega la nueva): tras
+        // cada edición no se vacía el panel ni parpadea. Sólo sobran o faltan las de páginas quitadas o añadidas.
+        while (Thumbs.Count > sizes.Count) Thumbs.RemoveAt(Thumbs.Count - 1);
         for (var i = 0; i < sizes.Count; i++)
         {
             var scale = Math.Min(120 / sizes[i].Width, 160 / sizes[i].Height);
-            Thumbs.Add(new PdfThumb(i) { Width = sizes[i].Width * scale, Height = sizes[i].Height * scale });
+            if (i < Thumbs.Count)
+            {
+                Thumbs[i].Width = sizes[i].Width * scale;
+                Thumbs[i].Height = sizes[i].Height * scale;
+            }
+            else Thumbs.Add(new PdfThumb(i) { Width = sizes[i].Width * scale, Height = sizes[i].Height * scale });
         }
         var context = (SynchronizationContext.Current is null ? TaskScheduler.Current : TaskScheduler.FromCurrentSynchronizationContext());
         Task.Run(async () =>

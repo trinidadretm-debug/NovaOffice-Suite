@@ -8,6 +8,7 @@
     <AssemblyName>NovaOffice</AssemblyName>
     <RootNamespace>NovaOffice.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\NovaOffice.ico</ApplicationIcon>
     <!-- Arranque rápido en equipos modestos al publicar -->
     <PublishReadyToRun>true</PublishReadyToRun>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
@@ -39,6 +40,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\NovaOffice.png" />
+    <Resource Include="Assets\NovaOffice.ico" />
+    <!-- Iconos de los tipos de documento (los usa el registro de Windows al asociar archivos) -->
+    <None Include="Assets\NovaWriter.ico;Assets\NovaCalc.ico;Assets\NovaSlides.ico;Assets\NovaPdf.ico">
+      <Link>Icons\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Update="Languages\*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

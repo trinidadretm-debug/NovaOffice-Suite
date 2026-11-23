@@ -106,6 +106,7 @@ public sealed class PdfViewer : Grid
         {
             UpdateVisiblePages();
             UpdateCurrentPage();
+            RefreshOverlayIfRangeChanged();
         };
         SizeChanged += (_, e) =>
         {
@@ -916,9 +917,40 @@ public sealed class PdfViewer : Grid
 
     // ───────────────────────────── Capa superior ─────────────────────────────
 
+    // Páginas cubiertas por la capa superior la última vez que se dibujó (sólo se dibuja lo visible).
+    private (int First, int Last) _overlayRange = (-1, -1);
+
+    private (int First, int Last) OverlayRange()
+    {
+        var top = _scroll.VerticalOffset - 200;
+        var bottom = _scroll.VerticalOffset + Math.Max(_scroll.ViewportHeight, ActualHeight) + 200;
+        int first = -1, last = -1;
+        for (var p = 0; p < _sizes.Count; p++)
+        {
+            if (_tops[p] + _sizes[p].Height * Scale < top) continue;
+            if (_tops[p] > bottom) break;
+            if (first < 0) first = p;
+            last = p;
+        }
+        return (first, last);
+    }
+
+    /// <summary>
+    /// Al desplazarse aparecen páginas nuevas: se redibuja la capa (campos, resaltados de búsqueda...)
+    /// sólo cuando cambia el rango de páginas visibles y no se está escribiendo en un campo.
+    /// </summary>
+    private void RefreshOverlayIfRangeChanged()
+    {
+        if (_doc is null || _tops.Count != _sizes.Count) return;
+        if (OverlayRange() == _overlayRange) return;
+        if (_overlay.IsKeyboardFocusWithin) return;
+        RefreshOverlay();
+    }
+
     public void RefreshOverlay()
     {
         if (_doc is null || _tops.Count != _sizes.Count) return;
+        _overlayRange = OverlayRange();
         var keep = _editor;
         _overlay.Children.Clear();
         var accent = Color.FromRgb(0xB4, 0x12, 0x3A);

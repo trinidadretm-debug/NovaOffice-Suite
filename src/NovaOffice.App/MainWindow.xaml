@@ -4,7 +4,7 @@
         xmlns:vm="clr-namespace:NovaOffice.App.ViewModels"
         xmlns:v="clr-namespace:NovaOffice.App.Views"
         xmlns:s="clr-namespace:NovaOffice.App.Services"
-        Title="{s:Tr App_Title}" Width="1280" Height="800" MinWidth="820" MinHeight="520"
+        Title="{s:Tr App_Title}" Icon="/NovaOffice;component/Assets/NovaOffice.ico" Width="1280" Height="800" MinWidth="820" MinHeight="520"
         WindowStartupLocation="CenterScreen"
         FontFamily="{StaticResource Font.UI}" FontSize="13"
         Background="{DynamicResource Brush.Window}" Foreground="{DynamicResource Brush.Text}"

@@ -45,7 +45,7 @@ public static class XlsxWriter
             foreach (var sheet in wb.Sheets)
             {
                 var wsPart = wbPart.AddNewPart<WorksheetPart>();
-                wsPart.Worksheet = BuildWorksheet(wsPart, sheet, styles, strings);
+                WriteWorksheet(wsPart, BuildWorksheet(wsPart, sheet, styles, strings), sheet, styles, strings);
                 sheets.Append(new Sheet { Id = wbPart.GetIdOfPart(wsPart), SheetId = sheetId++, Name = sheet.Name });
             }
 
@@ -114,19 +114,9 @@ public static class XlsxWriter
             ws.Append(cols);
         }
 
-        var data = new SheetData();
-        var byRow = sheet.Cells.GroupBy(c => c.Key.Row).ToDictionary(g => g.Key, g => g.OrderBy(c => c.Key.Col).ToList());
-        var rowIndexes = byRow.Keys.Concat(sheet.RowHeights.Keys).Concat(sheet.HiddenRows).Distinct().OrderBy(r => r);
-        foreach (var r in rowIndexes)
-        {
-            var row = new Row { RowIndex = (uint)r + 1 };
-            if (sheet.RowHeights.TryGetValue(r, out var h)) { row.Height = Math.Round(h * 72 / 96, 2); row.CustomHeight = true; }
-            if (sheet.HiddenRows.Contains(r)) row.Hidden = true;
-            if (byRow.TryGetValue(r, out var cells))
-                foreach (var (cellRef, cell) in cells) row.Append(BuildCell(cellRef, cell, styles, strings));
-            data.Append(row);
-        }
-        ws.Append(data);
+        // Las filas no se construyen aquí: se escriben en flujo en WriteWorksheet (mucho menos memoria y tiempo
+        // con hojas grandes). Aquí sólo queda el marcador de su posición dentro de la hoja.
+        ws.Append(new SheetData());
 
         if (sheet.Filter is { } filter) ws.Append(new DocumentFormat.OpenXml.Spreadsheet.AutoFilter { Reference = filter.Range.ToString() });
 
@@ -158,6 +148,48 @@ public static class XlsxWriter
             ws.Append(new Drawing { Id = part.GetIdOfPart(drawingPart) });
         }
         return ws;
+    }
+
+    /// <summary>
+    /// Escribe la hoja: los elementos pequeños tal cual y las filas en flujo con OpenXmlWriter, sin
+    /// construir en memoria el árbol XML de todas las celdas.
+    /// </summary>
+    private static void WriteWorksheet(WorksheetPart part, DocumentFormat.OpenXml.Spreadsheet.Worksheet skeleton, Worksheet sheet, StyleTable styles, SharedStrings strings)
+    {
+        using var writer = OpenXmlWriter.Create(part);
+        writer.WriteStartDocument();
+        writer.WriteStartElement(new DocumentFormat.OpenXml.Spreadsheet.Worksheet(), Array.Empty<OpenXmlAttribute>(),
+            new[] { new KeyValuePair<string, string>("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships") });
+        foreach (var child in skeleton.ChildElements)
+        {
+            if (child is not SheetData)
+            {
+                writer.WriteElement(child);
+                continue;
+            }
+            writer.WriteStartElement(new SheetData());
+            var byRow = new SortedDictionary<int, List<(CellRef Ref, Cell Cell)>>();
+            foreach (var (cellRef, cell) in sheet.Cells)
+            {
+                if (!byRow.TryGetValue(cellRef.Row, out var list)) byRow[cellRef.Row] = list = new List<(CellRef, Cell)>();
+                list.Add((cellRef, cell));
+            }
+            foreach (var r in sheet.RowHeights.Keys.Concat(sheet.HiddenRows))
+                if (!byRow.ContainsKey(r)) byRow[r] = new List<(CellRef, Cell)>();
+            foreach (var (r, cells) in byRow)
+            {
+                var row = new Row { RowIndex = (uint)r + 1 };
+                if (sheet.RowHeights.TryGetValue(r, out var h)) { row.Height = Math.Round(h * 72 / 96, 2); row.CustomHeight = true; }
+                if (sheet.HiddenRows.Contains(r)) row.Hidden = true;
+                writer.WriteStartElement(row);
+                cells.Sort((a, b) => a.Ref.Col.CompareTo(b.Ref.Col));
+                foreach (var (cellRef, cell) in cells) writer.WriteElement(BuildCell(cellRef, cell, styles, strings));
+                writer.WriteEndElement();
+            }
+            writer.WriteEndElement();
+        }
+        writer.WriteEndElement();
+        writer.Close();
     }
 
     private static DocumentFormat.OpenXml.Spreadsheet.Cell BuildCell(CellRef cellRef, Cell cell, StyleTable styles, SharedStrings strings)

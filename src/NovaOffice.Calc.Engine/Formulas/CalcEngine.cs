@@ -18,6 +18,10 @@ public sealed class CalcEngine
     private readonly Dictionary<(Worksheet Sheet, long Cell), List<(Worksheet Sheet, RangeRef Range)>> _precedents = new();
     private readonly HashSet<(Worksheet, long)> _volatile = new();
     private readonly HashSet<(Worksheet, long)> _dirty = new();
+    // Orden de evaluación de las pendientes (cola: tomar el "primero" de un HashSet es lento tras muchas eliminaciones).
+    private readonly Queue<(Worksheet, long)> _dirtyOrder = new();
+    // Índice inverso: qué fórmulas leen una celda dada (evita recorrer todas las fórmulas en cada cambio).
+    private readonly DependencyIndex _dependents = new();
     private readonly HashSet<(Worksheet, long)> _evaluating = new();
 
     public CalcEngine(Workbook workbook) => _workbook = workbook;
@@ -127,14 +131,16 @@ public sealed class CalcEngine
                     break;
             }
         }
+        if (_precedents.TryGetValue(key, out var previous)) _dependents.Remove(key, previous);
         _precedents[key] = list;
+        _dependents.Add(key, list);
         if (isVolatile) _volatile.Add(key);
         else _volatile.Remove(key);
     }
 
     private void Unregister(Worksheet sheet, CellRef cell)
     {
-        _precedents.Remove((sheet, cell.Key));
+        if (_precedents.Remove((sheet, cell.Key), out var previous)) _dependents.Remove((sheet, cell.Key), previous);
         _volatile.Remove((sheet, cell.Key));
     }
 
@@ -142,6 +148,7 @@ public sealed class CalcEngine
     public void RebuildDependencies()
     {
         _precedents.Clear();
+        _dependents.Clear();
         _volatile.Clear();
         foreach (var sheet in _workbook.Sheets)
         foreach (var (cell, c) in sheet.Cells)
@@ -157,7 +164,8 @@ public sealed class CalcEngine
     {
         RebuildDependencies();
         _dirty.Clear();
-        foreach (var key in _precedents.Keys) _dirty.Add(key);
+        _dirtyOrder.Clear();
+        foreach (var key in _precedents.Keys) MarkDirty(key);
         EvaluateDirty();
     }
 
@@ -169,33 +177,34 @@ public sealed class CalcEngine
         foreach (var c in frontier)
         {
             seen.Add((c.Sheet, c.Cell.Key));
-            if (_precedents.ContainsKey((c.Sheet, c.Cell.Key))) _dirty.Add((c.Sheet, c.Cell.Key));
+            if (_precedents.ContainsKey((c.Sheet, c.Cell.Key))) MarkDirty((c.Sheet, c.Cell.Key));
         }
 
         while (frontier.Count > 0)
         {
             var (sheet, cell) = frontier.Dequeue();
-            foreach (var (dependent, precedents) in _precedents)
+            foreach (var dependent in _dependents.Find(sheet, cell))
             {
-                if (seen.Contains(dependent)) continue;
-                if (!precedents.Any(p => p.Sheet == sheet && p.Range.Contains(cell))) continue;
-                seen.Add(dependent);
-                _dirty.Add(dependent);
+                if (!seen.Add(dependent)) continue;
+                MarkDirty(dependent);
                 frontier.Enqueue((dependent.Sheet, CellRef.FromKey(dependent.Cell)));
             }
         }
 
-        foreach (var v in _volatile) _dirty.Add(v);
+        foreach (var v in _volatile) MarkDirty(v);
         EvaluateDirty();
+    }
+
+    private void MarkDirty((Worksheet, long) key)
+    {
+        if (_dirty.Add(key)) _dirtyOrder.Enqueue(key);
     }
 
     private void EvaluateDirty()
     {
-        while (_dirty.Count > 0)
-        {
-            var key = _dirty.First();
-            EvaluateCell(key.Item1, CellRef.FromKey(key.Item2));
-        }
+        while (_dirtyOrder.TryDequeue(out var key))
+            if (_dirty.Contains(key)) EvaluateCell(key.Item1, CellRef.FromKey(key.Item2));
+        _dirty.Clear();
     }
 
     private void EvaluateCell(Worksheet sheet, CellRef cell)
@@ -296,5 +305,76 @@ public sealed class EvalContext
         for (var c = 0; c < range.Cols; c++)
             values[r, c] = Engine.ValueOf(sheet, new CellRef(range.Row1 + r, range.Col1 + c));
         return new RangeValue(values, range, sheet);
+    }
+}
+
+/// <summary>
+/// Índice inverso de dependencias: para una celda, las fórmulas cuyos rangos la incluyen. Los rangos
+/// pequeños se reparten en cubetas por columna y bloque de 256 filas; los muy grandes (columnas enteras)
+/// van a una lista aparte, que suele ser corta. Así un cambio cuesta lo que sus dependientes, no lo que el libro.
+/// </summary>
+internal sealed class DependencyIndex
+{
+    private const int BlockBits = 8;
+    private const int MaxBuckets = 256;
+    private readonly Dictionary<(Worksheet Sheet, int Col, int Block), List<(RangeRef Range, (Worksheet Sheet, long Cell) Dependent)>> _buckets = new();
+    private readonly List<(Worksheet Sheet, RangeRef Range, (Worksheet Sheet, long Cell) Dependent)> _large = new();
+
+    public void Clear()
+    {
+        _buckets.Clear();
+        _large.Clear();
+    }
+
+    private static bool IsLarge(RangeRef r) =>
+        (long)r.Cols * ((r.Row2 >> BlockBits) - (r.Row1 >> BlockBits) + 1) > MaxBuckets;
+
+    public void Add((Worksheet Sheet, long Cell) dependent, IEnumerable<(Worksheet Sheet, RangeRef Range)> precedents)
+    {
+        foreach (var (sheet, range) in precedents)
+        {
+            if (IsLarge(range))
+            {
+                _large.Add((sheet, range, dependent));
+                continue;
+            }
+            for (var col = range.Col1; col <= range.Col2; col++)
+            for (var block = range.Row1 >> BlockBits; block <= range.Row2 >> BlockBits; block++)
+            {
+                if (!_buckets.TryGetValue((sheet, col, block), out var list)) _buckets[(sheet, col, block)] = list = new();
+                list.Add((range, dependent));
+            }
+        }
+    }
+
+    public void Remove((Worksheet Sheet, long Cell) dependent, IEnumerable<(Worksheet Sheet, RangeRef Range)> precedents)
+    {
+        foreach (var (sheet, range) in precedents)
+        {
+            if (IsLarge(range))
+            {
+                var i = _large.FindIndex(e => e.Dependent == dependent && e.Sheet == sheet && e.Range == range);
+                if (i >= 0) _large.RemoveAt(i);
+                continue;
+            }
+            for (var col = range.Col1; col <= range.Col2; col++)
+            for (var block = range.Row1 >> BlockBits; block <= range.Row2 >> BlockBits; block++)
+            {
+                if (!_buckets.TryGetValue((sheet, col, block), out var list)) continue;
+                var i = list.FindIndex(e => e.Dependent == dependent && e.Range == range);
+                if (i >= 0) list.RemoveAt(i);
+                if (list.Count == 0) _buckets.Remove((sheet, col, block));
+            }
+        }
+    }
+
+    /// <summary>Fórmulas que leen la celda (puede repetir alguna; el que llama lo filtra).</summary>
+    public IEnumerable<(Worksheet Sheet, long Cell)> Find(Worksheet sheet, CellRef cell)
+    {
+        if (_buckets.TryGetValue((sheet, cell.Col, cell.Row >> BlockBits), out var list))
+            foreach (var (range, dependent) in list)
+                if (range.Contains(cell)) yield return dependent;
+        foreach (var (s, range, dependent) in _large)
+            if (s == sheet && range.Contains(cell)) yield return dependent;
     }
 }

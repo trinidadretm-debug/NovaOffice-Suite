@@ -29,10 +29,8 @@
                 BorderThickness="0,0,1,0" Padding="14,18">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,0,22">
-                    <Border Width="30" Height="30" CornerRadius="8" Background="{DynamicResource Brush.Accent}">
-                        <TextBlock Text="N" FontWeight="Bold" FontSize="17" Foreground="{DynamicResource Brush.OnAccent}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
+                    <Image Source="/NovaOffice;component/Assets/NovaOffice.png" Width="34" Height="34"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
                     <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" FontSize="17">
                         <Run Text="Nova" FontWeight="Bold"/><Run Text="Office" Foreground="{DynamicResource Brush.TextMuted}"/>
                     </TextBlock>

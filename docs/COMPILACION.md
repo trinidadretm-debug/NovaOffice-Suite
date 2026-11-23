@@ -63,13 +63,17 @@ Los textos de licencia de los diccionarios se copian junto a ellos en `Dictionar
 
 El script ejecuta las pruebas, publica la aplicación **self-contained** (incluye .NET 8, por lo que
 el equipo de destino no necesita internet ni instalar nada más), la precompila con ReadyToRun y
-compila `installer\NovaOffice.iss`. El resultado queda en `installer\output\NovaOffice-Setup-0.1.0.exe`.
+compila `installer\NovaOffice.iss`. El resultado queda en `installer\output\NovaOffice-Setup-<versión>.exe`.
 
 El instalador:
 - Se instala por usuario sin permisos de administrador (o para todos, si se elige).
-- Crea acceso directo en Inicio y, opcionalmente, en el escritorio.
-- Registra NovaOffice para `.docx`, `.xlsx`, `.pptx` y `.pdf` (casillas opcionales). Windows 10/11
-  pide confirmar el programa predeterminado la primera vez que se abre cada tipo.
+- Crea acceso directo en Inicio y, opcionalmente, en el escritorio, con el icono de la suite.
+- Registra NovaOffice para `.docx/.dotx/.rtf`, `.xlsx/.xltx/.csv`, `.pptx/.potx` y `.pdf` (casillas
+  opcionales), cada tipo con su propio icono, y lo da de alta en **Configuración > Aplicaciones >
+  Aplicaciones predeterminadas**. Si una extensión no tiene programa asignado, NovaOffice queda como
+  predeterminado; si ya hay otro (por ejemplo Office), Windows 10/11 no permite imponerlo: al final del
+  asistente se puede marcar «Elegir NovaOffice como aplicación predeterminada», que abre esa página.
+- Los iconos se generan con `tools\icongen` (`dotnet run -- <carpeta>`), y quedan en `src\NovaOffice.App\Assets`.
 - Al desinstalar **no** borra `%LOCALAPPDATA%\NovaOffice` (configuración, recuperación e historial).
 
 ## Asistente de IA local con Ollama o LM Studio
