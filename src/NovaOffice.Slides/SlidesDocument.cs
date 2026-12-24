@@ -189,9 +189,11 @@ public sealed class SlidesDocument : IDocumentTab, IPdfExportable, IAssistantTar
     public async Task SaveToAsync(string path, CancellationToken cancellationToken)
     {
         var extension = Path.GetExtension(path).ToLowerInvariant();
+        long stamp = 0;
         var bytes = await _dispatcher.InvokeAsync(() =>
         {
             _view?.ViewModel.CommitPendingEdits();
+            stamp = ChangeStamp;
             return PptxWriter.ToBytes(Presentation, asTemplate: extension == ".potx");
         });
         await AtomicFileWriter.WriteAllBytesAsync(path, bytes, cancellationToken);
@@ -199,7 +201,7 @@ public sealed class SlidesDocument : IDocumentTab, IPdfExportable, IAssistantTar
         {
             FilePath = path;
             _displayOverride = null;
-            IsDirty = false;
+            IsDirty = ChangeStamp != stamp; // si se editó mientras se guardaba, quedan cambios
             StateChanged?.Invoke(this, EventArgs.Empty);
         });
     }

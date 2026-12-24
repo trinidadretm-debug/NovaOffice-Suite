@@ -30,6 +30,8 @@ public sealed class FakeDocument : IDocumentTab
     public object? StatusBarContent => null;
     public event EventHandler? StateChanged;
     public bool FailSnapshots { get; set; }
+    public Action? DuringSnapshot { get; set; }
+    public Action? DuringSave { get; set; }
 
     public string Text
     {
@@ -47,13 +49,16 @@ public sealed class FakeDocument : IDocumentTab
     {
         if (FailSnapshots) throw new IOException("Disco lleno (simulado)");
         await destination.WriteAsync(Encoding.UTF8.GetBytes(_text), cancellationToken);
+        DuringSnapshot?.Invoke();
     }
 
     public async Task SaveToAsync(string path, CancellationToken cancellationToken)
     {
+        var stamp = ChangeStamp;
         await AtomicFileWriter.WriteAllTextAsync(path, _text, cancellationToken);
+        DuringSave?.Invoke();
         FilePath = path;
-        IsDirty = false;
+        IsDirty = ChangeStamp != stamp;
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 }

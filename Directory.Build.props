@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Company>NovaOffice</Company>
     <Product>NovaOffice Suite</Product>
-    <Version>0.6.0</Version>
+    <Version>0.6.1</Version>
     <NeutralLanguage>es</NeutralLanguage>
     <SatelliteResourceLanguages>es;en</SatelliteResourceLanguages>
     <TieredPGO>true</TieredPGO>

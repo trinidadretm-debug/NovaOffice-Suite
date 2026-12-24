@@ -113,8 +113,9 @@ public sealed class UndoRedoManager : IUndoRedo
     {
         if (!CanUndo) return false;
         var action = _undo.Last!.Value;
-        _undo.RemoveLast();
+        // Primero se aplica: si falla, la acción sigue en la pila y no se pierde el historial.
         Apply(action.Undo);
+        _undo.RemoveLast();
         _redo.Push(action);
         Changed?.Invoke(this, EventArgs.Empty);
         return true;
@@ -123,8 +124,9 @@ public sealed class UndoRedoManager : IUndoRedo
     public bool Redo()
     {
         if (!CanRedo) return false;
-        var action = _redo.Pop();
+        var action = _redo.Peek();
         Apply(action.Redo);
+        _redo.Pop();
         _undo.AddLast(action);
         Changed?.Invoke(this, EventArgs.Empty);
         return true;

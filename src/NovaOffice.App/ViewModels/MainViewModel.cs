@@ -205,11 +205,12 @@ public sealed partial class MainViewModel : ObservableObject
         var module = RequireModule(descriptor.Id);
         if (module is null) return;
 
-        // Restos de un guardado que un apagón interrumpió junto a este archivo.
-        AtomicFileWriter.CleanupOrphanTempFiles(Path.GetDirectoryName(path)!, recursive: false);
-
+        // Doble clic repetido mientras un archivo grande se está abriendo: no se abre dos veces.
+        if (!_opening.Add(path)) return;
         try
         {
+            // Restos de un guardado que un apagón interrumpió junto a este archivo.
+            AtomicFileWriter.CleanupOrphanTempFiles(Path.GetDirectoryName(path)!, recursive: false);
             var document = await module.OpenAsync(path, CancellationToken.None);
             AddDocument(document, descriptor);
             _core.Recent.Touch(path, descriptor.Id);
@@ -218,13 +219,18 @@ public sealed partial class MainViewModel : ObservableObject
         {
             // El usuario canceló (por ejemplo, la contraseña de un PDF).
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-                                       or NotSupportedException or FormatException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             AppLog.Error($"No se pudo abrir {path}", ex);
             _dialogs.Error(L.Format("Open_Failed", Path.GetFileName(path), ex.Message));
         }
+        finally
+        {
+            _opening.Remove(path);
+        }
     }
+
+    private readonly HashSet<string> _opening = new(StringComparer.OrdinalIgnoreCase);
 
     public async Task<bool> OpenRecoveredAsync(RecoveredDocument recovered, RecoverySnapshot snapshot)
     {
@@ -239,7 +245,7 @@ public sealed partial class MainViewModel : ObservableObject
 
             // Se asegura una copia del documento restaurado antes de borrar la recuperación antigua.
             await _core.AutoSave.SaveNowAsync();
-            _core.Recovery.Discard(recovered.DocumentId);
+            if (_core.AutoSave.HasSafeCopy(document)) _core.Recovery.Discard(recovered.DocumentId);
             return true;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
@@ -306,6 +312,14 @@ public sealed partial class MainViewModel : ObservableObject
                 await ExportPdfAsync(tab, exportable, Path.ChangeExtension(path, ".pdf"), pdfA: filterIndex == nativeTypes + 2);
                 return false;
             }
+        }
+
+        // Otra pestaña tiene abierto ese mismo archivo: guardar encima dejaría dos documentos peleando por él.
+        if (Tabs.OfType<DocumentTabViewModel>().Any(t => !ReferenceEquals(t, tab)
+                && string.Equals(t.Document.FilePath, path, StringComparison.OrdinalIgnoreCase)))
+        {
+            _dialogs.Error(L.Format("Save_OpenInOtherTab", Path.GetFileName(path)));
+            return false;
         }
 
         try
@@ -412,11 +426,11 @@ public sealed partial class MainViewModel : ObservableObject
             return true;
         }
 
-        foreach (var doc in Tabs.OfType<DocumentTabViewModel>().ToList())
-        {
+        var documents = Tabs.OfType<DocumentTabViewModel>().ToList();
+        foreach (var doc in documents)
             if (!await ConfirmCloseAsync(doc)) return false;
-            _core.AutoSave.Unregister(doc.Document, discardRecoveryData: true);
-        }
+        // Sólo cuando ya es seguro que se cierra: si cancela a mitad, todos siguen protegidos.
+        foreach (var doc in documents) _core.AutoSave.Unregister(doc.Document, discardRecoveryData: true);
         return true;
     }
 

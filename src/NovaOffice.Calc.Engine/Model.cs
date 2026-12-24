@@ -125,7 +125,24 @@ public sealed class Worksheet
     public void Set(CellRef c, Cell? cell)
     {
         if (cell is null || cell.IsEmpty) _cells.Remove(c.Key);
-        else _cells[c.Key] = cell;
+        else
+        {
+            _cells[c.Key] = cell;
+            GrowRow(c.Row, cell.Style.FontSize);
+        }
+    }
+
+    // Filas cuyo alto se ajustó solo a la letra (las que cambia el usuario o trae el archivo se respetan).
+    private readonly HashSet<int> _autoRows = new();
+
+    /// <summary>Como en Excel, una letra grande hace crecer su fila para que el texto no salga cortado.</summary>
+    private void GrowRow(int row, double fontSize)
+    {
+        var needed = Math.Ceiling(fontSize * 96 / 72 * 1.3);
+        if (needed <= DefaultRowHeight) return;
+        if (RowHeights.TryGetValue(row, out var current) && (!_autoRows.Contains(row) || current >= needed)) return;
+        RowHeights[row] = needed;
+        _autoRows.Add(row);
     }
 
     public void Remove(CellRef c) => _cells.Remove(c.Key);

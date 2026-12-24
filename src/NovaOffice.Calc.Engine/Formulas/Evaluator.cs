@@ -14,6 +14,10 @@ public static class Evaluator
 {
     public static object? Evaluate(Node node, EvalContext ctx)
     {
+        // Cadenas de miles de fórmulas dependientes: un desbordamiento de pila cerraría la aplicación
+        // (no se puede capturar), así que antes de agotarla se sigue en un hilo con una pila mayor.
+        if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return DeepStack.Run(() => Evaluate(node, ctx));
         switch (node)
         {
             case NumberNode n: return n.Value;

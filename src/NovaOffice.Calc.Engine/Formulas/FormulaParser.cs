@@ -48,7 +48,21 @@ public sealed class FormulaParser
     private readonly List<Token> _tokens;
     private int _pos;
 
-    private FormulaParser(string text) => _tokens = Lex(text);
+    // Los mismos límites que Excel: evitan que una fórmula absurda (o maliciosa) agote la pila.
+    private const int MaxLength = 8192;
+    private const int MaxDepth = 128;
+    private int _depth;
+
+    private FormulaParser(string text)
+    {
+        if (text.Length > MaxLength) throw new FormulaException($"La fórmula es demasiado larga (máximo {MaxLength} caracteres).");
+        _tokens = Lex(text);
+    }
+
+    private void Enter()
+    {
+        if (++_depth > MaxDepth) throw new FormulaException("La fórmula tiene demasiados niveles anidados.");
+    }
 
     public static Node Parse(string formula)
     {
@@ -230,7 +244,10 @@ public sealed class FormulaParser
         if (Peek.Kind == T.Op && Peek.Text is "-" or "+")
         {
             var op = Next().Text[0];
-            return new UnaryNode(op, ParseUnary());
+            Enter();
+            var operand = ParseUnary();
+            _depth--;
+            return new UnaryNode(op, operand);
         }
         var node = ParsePrimary();
         while (Accept(T.Op, "%")) node = new UnaryNode('%', node);
@@ -250,7 +267,9 @@ public sealed class FormulaParser
             case T.Error:
                 return new ErrorNode(CalcError.FromCode(t.Text) ?? throw new FormulaException($"Error desconocido «{t.Text}»."));
             case T.LParen:
+                Enter();
                 var inner = ParseComparison();
+                _depth--;
                 if (!Accept(T.RParen)) throw new FormulaException("Falta cerrar un paréntesis.");
                 return inner;
             case T.Quoted:
@@ -276,6 +295,7 @@ public sealed class FormulaParser
     private Node ParseFunction(string name)
     {
         Next(); // (
+        Enter();
         var args = new List<Node>();
         if (!Accept(T.RParen))
         {
@@ -288,6 +308,7 @@ public sealed class FormulaParser
                 if (!Accept(T.Sep)) throw new FormulaException($"Falta «,» o «)» en {name}.");
             }
         }
+        _depth--;
         var canonical = Functions.FunctionRegistry.Canonical(name);
         return new FuncNode(canonical, args);
     }
@@ -524,16 +545,24 @@ public static class FormulaTransform
 
     public static IEnumerable<Node> Descendants(Node node)
     {
-        yield return node;
-        var children = node switch
+        var pending = new Stack<Node>();
+        pending.Push(node);
+        while (pending.TryPop(out var current))
         {
-            UnaryNode u => new[] { u.Operand },
-            BinaryNode b => new[] { b.Left, b.Right },
-            FuncNode f => f.Args.ToArray(),
-            _ => Array.Empty<Node>(),
-        };
-        foreach (var child in children)
-        foreach (var d in Descendants(child))
-            yield return d;
+            yield return current;
+            switch (current)
+            {
+                case UnaryNode u:
+                    pending.Push(u.Operand);
+                    break;
+                case BinaryNode b:
+                    pending.Push(b.Right);
+                    pending.Push(b.Left);
+                    break;
+                case FuncNode f:
+                    for (var i = f.Args.Count - 1; i >= 0; i--) pending.Push(f.Args[i]);
+                    break;
+            }
+        }
     }
 }

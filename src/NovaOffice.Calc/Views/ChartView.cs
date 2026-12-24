@@ -62,16 +62,37 @@ public sealed class ChartView : FrameworkElement
     private double DrawLegend(DrawingContext dc, IReadOnlyList<string> names, Rect size, double ppd)
     {
         var items = names.Take(12).Select((n, i) => (Text: Text(n, 11, ppd), Color: Palette[i % Palette.Length])).ToList();
-        var total = items.Sum(i => i.Text.Width + 26);
-        var x = Math.Max(8, (size.Width - total) / 2);
-        var y = size.Height - 22;
-        foreach (var (text, color) in items)
+        // Si no cabe en una línea se reparte en varias, sin salirse del gráfico.
+        const double rowHeight = 17;
+        var rows = new List<List<(FormattedText Text, Color Color)>> { new() };
+        var used = 0.0;
+        foreach (var item in items)
         {
-            dc.DrawRectangle(new SolidColorBrush(color), null, new Rect(x, y + 3, 10, 10));
-            dc.DrawText(text, new Point(x + 14, y));
-            x += text.Width + 26;
+            item.Text.MaxTextWidth = Math.Max(20, size.Width - 40);
+            item.Text.MaxLineCount = 1;
+            item.Text.Trimming = TextTrimming.CharacterEllipsis;
+            var width = item.Text.Width + 26;
+            if (used > 0 && used + width > size.Width - 16)
+            {
+                rows.Add(new());
+                used = 0;
+            }
+            rows[^1].Add(item);
+            used += width;
         }
-        return 18;
+        var y = size.Height - 5 - rows.Count * rowHeight;
+        foreach (var row in rows)
+        {
+            var x = Math.Max(8, (size.Width - row.Sum(i => i.Text.Width + 26) + 12) / 2);
+            foreach (var (text, color) in row)
+            {
+                dc.DrawRectangle(new SolidColorBrush(color), null, new Rect(x, y + 3, 10, 10));
+                dc.DrawText(text, new Point(x + 14, y));
+                x += text.Width + 26;
+            }
+            y += rowHeight;
+        }
+        return rows.Count * rowHeight;
     }
 
     private void DrawCategory(DrawingContext dc, ChartData data, Rect plot, double ppd)

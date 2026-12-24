@@ -55,8 +55,7 @@ public sealed class OpenAiCompatibleProvider(HttpClient http, string endpoint, s
             ["max_tokens"] = request.MaxTokens,
             ["messages"] = new JsonArray(request.Messages.Select(m => (JsonNode)new JsonObject { ["role"] = m.Role, ["content"] = m.Content }).ToArray()),
         };
-        using var message = Message(HttpMethod.Post, "/chat/completions", body);
-        using var response = await Send(message, cancellationToken).ConfigureAwait(false);
+        using var response = await SendAdapting(body, cancellationToken).ConfigureAwait(false);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream, Encoding.UTF8);
         var filter = new ThinkFilter();
@@ -94,6 +93,22 @@ public sealed class OpenAiCompatibleProvider(HttpClient http, string endpoint, s
             .Select(m => m?["id"]?.GetValue<string>() ?? "")
             .Where(id => id.Length > 0 && !id.Contains("embed", StringComparison.OrdinalIgnoreCase))
             .OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Algunos modelos recientes rechazan parámetros clásicos: se quitan o cambian y se reintenta.</summary>
+    private async Task<HttpResponseMessage> SendAdapting(JsonObject body, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            using var message = Message(HttpMethod.Post, "/chat/completions", body);
+            try
+            {
+                return await Send(message, cancellationToken).ConfigureAwait(false);
+            }
+            catch (AiUnavailableException ex) when (Errors.Adapt(body, ex))
+            {
+            }
+        }
     }
 
     private async Task<HttpResponseMessage> Send(HttpRequestMessage message, CancellationToken cancellationToken)
@@ -144,20 +159,29 @@ public sealed class AnthropicProvider(HttpClient http, string endpoint, string m
                 .Select(m => (JsonNode)new JsonObject { ["role"] = m.Role, ["content"] = m.Content }).ToArray()),
         };
         if (system.Length > 0) body["system"] = system;
-        using var message = Message(HttpMethod.Post, "/messages", body);
         HttpResponseMessage response;
-        try
+        while (true)
         {
-            response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new AiUnavailableException("No se pudo conectar con Anthropic. Compruebe la conexión a internet.", ex);
+            using var message = Message(HttpMethod.Post, "/messages", body);
+            try
+            {
+                response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new AiUnavailableException("No se pudo conectar con Anthropic. Compruebe la conexión a internet.", ex);
+            }
+            catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new AiUnavailableException("El modelo tardó demasiado en responder.", ex);
+            }
+            if (response.IsSuccessStatusCode) break;
+            var error = Errors.FromStatus(response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+            response.Dispose();
+            if (!Errors.Adapt(body, error)) throw error;
         }
         using (response)
         {
-            if (!response.IsSuccessStatusCode)
-                throw Errors.FromStatus(response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             using var reader = new StreamReader(stream, Encoding.UTF8);
             while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
@@ -199,6 +223,23 @@ public sealed class AnthropicProvider(HttpClient http, string endpoint, string m
 
 internal static class Errors
 {
+    /// <summary>
+    /// Si el proveedor rechazó un parámetro opcional, corrige la petición y devuelve true para reintentar.
+    /// Cada ajuste sólo puede hacerse una vez, así que nunca se repite sin fin.
+    /// </summary>
+    public static bool Adapt(JsonObject body, AiUnavailableException error)
+    {
+        if (!error.Message.Contains("(400)", StringComparison.Ordinal)) return false;
+        if (error.Message.Contains("max_completion_tokens", StringComparison.Ordinal) && body["max_tokens"] is { } max)
+        {
+            var value = max.GetValue<int>();
+            body.Remove("max_tokens");
+            body["max_completion_tokens"] = value;
+            return true;
+        }
+        return error.Message.Contains("temperature", StringComparison.OrdinalIgnoreCase) && body.Remove("temperature");
+    }
+
     public static AiUnavailableException FromStatus(HttpStatusCode status, string detail)
     {
         string? message = null;

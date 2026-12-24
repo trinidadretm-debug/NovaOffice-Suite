@@ -27,6 +27,8 @@ public sealed class AutoSaveService : IAsyncDisposable
 {
     private readonly RecoveryStore _store;
     private readonly ConcurrentDictionary<Guid, Tracked> _documents = new();
+    // Cerrados por el usuario: si había una instantánea a medio escribir, se borra al terminar.
+    private readonly ConcurrentDictionary<Guid, byte> _discarded = new();
     private readonly SemaphoreSlim _runGate = new(1, 1);
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
@@ -49,6 +51,10 @@ public sealed class AutoSaveService : IAsyncDisposable
     public void Register(IRecoverableDocument document) =>
         _documents[document.DocumentId] = new Tracked(document, long.MinValue);
 
+    /// <summary>Verdadero si ya existe en disco una copia de recuperación (o el archivo guardado) de este documento.</summary>
+    public bool HasSafeCopy(IRecoverableDocument document) =>
+        _documents.TryGetValue(document.DocumentId, out var tracked) && tracked.SavedStamp != long.MinValue;
+
     /// <summary>
     /// Quita un documento del autoguardado. Si se cerró de forma normal (guardado o
     /// descartado por el usuario) se borran sus instantáneas.
@@ -56,14 +62,22 @@ public sealed class AutoSaveService : IAsyncDisposable
     public void Unregister(IRecoverableDocument document, bool discardRecoveryData = true)
     {
         _documents.TryRemove(document.DocumentId, out _);
-        if (discardRecoveryData) _store.Discard(document.DocumentId);
+        if (!discardRecoveryData) return;
+        _discarded[document.DocumentId] = 0;
+        _store.Discard(document.DocumentId);
     }
 
     /// <summary>Indica que el documento se guardó en su archivo; la recuperación previa ya no hace falta.</summary>
-    public void MarkSavedToDisk(IRecoverableDocument document)
+    public void MarkSavedToDisk(IRecoverableDocument document) => MarkSavedToDisk(document, document.ChangeStamp);
+
+    /// <summary>
+    /// Igual, indicando qué versión se guardó: si el usuario siguió escribiendo mientras se guardaba, esos
+    /// cambios siguen pendientes para la próxima ronda de autoguardado.
+    /// </summary>
+    public void MarkSavedToDisk(IRecoverableDocument document, long savedStamp)
     {
+        _documents[document.DocumentId] = new Tracked(document, savedStamp);
         _store.Discard(document.DocumentId);
-        _documents[document.DocumentId] = new Tracked(document, document.ChangeStamp);
     }
 
     public void Start()
@@ -112,13 +126,14 @@ public sealed class AutoSaveService : IAsyncDisposable
                 try
                 {
                     await _store.SaveSnapshotAsync(tracked.Document, ct).ConfigureAwait(false);
-                    if (_documents.ContainsKey(tracked.Document.DocumentId))
-                        _documents[tracked.Document.DocumentId] = tracked with { SavedStamp = stamp };
+                    FinishSnapshot(tracked, stamp);
                     saved++;
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
+                    // Se cerró o se guardó mientras tanto (su carpeta de recuperación ya no existe): no es un fallo.
+                    if (!_documents.TryGetValue(tracked.Document.DocumentId, out var now) || !ReferenceEquals(now, tracked)) continue;
                     lastError = $"{tracked.Document.DisplayName}: {ex.Message}";
                     AppLog.Error($"Fallo de autoguardado en {tracked.Document.DisplayName}", ex);
                 }
@@ -132,6 +147,20 @@ public sealed class AutoSaveService : IAsyncDisposable
         {
             _runGate.Release();
         }
+    }
+
+    private void FinishSnapshot(Tracked tracked, long stamp)
+    {
+        var id = tracked.Document.DocumentId;
+        if (!_documents.TryGetValue(id, out var current))
+        {
+            if (_discarded.ContainsKey(id)) _store.Discard(id);
+        }
+        else if (ReferenceEquals(current, tracked))
+            _documents.TryUpdate(id, tracked with { SavedStamp = stamp }, current);
+        else if (current.SavedStamp >= stamp)
+            _store.Discard(id); // el archivo se guardó mientras se escribía esta copia, que ya sobra
+        // Si no, se guardó una versión anterior y esta copia pudo borrarse: la próxima ronda la repite.
     }
 
     public async ValueTask DisposeAsync()

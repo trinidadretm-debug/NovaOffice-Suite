@@ -65,44 +65,14 @@
                         </Grid.RowDefinitions>
                         <Border Background="{DynamicResource Brush.TabStrip}" Padding="8,6,8,0">
                             <DockPanel LastChildFill="True">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,6">
-                                    <!-- Guardar en el equipo: visible en cualquier documento abierto -->
-                                    <Button Style="{StaticResource Button.Primary}" Padding="10,4" Margin="0,0,4,0"
-                                            ToolTip="{s:Tr Tip_Save}" Command="{Binding SaveCommand}"
-                                            AutomationProperties.Name="{s:Tr Action_Save}"
-                                            Visibility="{Binding IsDocumentActive, Converter={StaticResource BoolToVisibility}}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#xE74E;" FontFamily="{StaticResource Font.Icons}" FontSize="14" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{s:Tr Action_Save}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Button>
-                                    <!-- Deshacer / rehacer, como la barra de acceso rápido de Office (no quitan el foco al documento) -->
-                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE7A7;" FontSize="15" Focusable="False"
-                                            ToolTip="{s:Tr Tip_Undo}" Command="{Binding UndoCommand}"
-                                            AutomationProperties.Name="{s:Tr Tip_Undo}"
-                                            Visibility="{Binding IsDocumentActive, Converter={StaticResource BoolToVisibility}}"/>
-                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE7A6;" FontSize="15" Focusable="False"
-                                            ToolTip="{s:Tr Tip_Redo}" Command="{Binding RedoCommand}"
-                                            AutomationProperties.Name="{s:Tr Tip_Redo}"
-                                            Visibility="{Binding IsDocumentActive, Converter={StaticResource BoolToVisibility}}"/>
-                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE792;" FontSize="14" Margin="0,0,6,0"
-                                            ToolTip="{s:Tr Tip_SaveAs}" Command="{Binding SaveAsCommand}"
-                                            Visibility="{Binding IsDocumentActive, Converter={StaticResource BoolToVisibility}}"/>
-                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE8E5;" FontSize="14"
-                                            ToolTip="{s:Tr Tip_Open}" Command="{Binding OpenCommand}"/>
-                                    <Button Style="{StaticResource Button.Icon}" Content="&#xEA90;" FontSize="14"
-                                            ToolTip="{s:Tr Tip_ExportPdf}" Command="{Binding ExportPdfCommand}"/>
-                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE99A;" FontSize="14"
-                                            ToolTip="{s:Tr Tip_Assistant}" Command="{Binding ToggleAssistantCommand}"/>
-                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE713;" FontSize="14"
-                                            ToolTip="{s:Tr Tip_Settings}" Command="{Binding ShowSettingsCommand}"/>
-                                </StackPanel>
+                                <!-- Hueco para la barra de acciones, que va aparte (ver QuickActions) -->
+                                <Border DockPanel.Dock="Right" Width="{Binding ActualWidth, ElementName=QuickActions}"/>
                                 <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
                                     <StackPanel Orientation="Horizontal" IsItemsHost="True"/>
                                 </ScrollViewer>
                             </DockPanel>
                         </Border>
-                        <ContentPresenter Grid.Row="1" ContentSource="SelectedContent"/>
+                        <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent"/>
                     </Grid>
                 </ControlTemplate>
             </TabControl.Template>
@@ -131,6 +101,41 @@
                 </DataTemplate>
             </TabControl.ItemTemplate>
         </TabControl>
+
+        <!-- Acciones del documento. Fuera de la plantilla de las pestañas para que los lectores de pantalla las encuentren -->
+        <StackPanel x:Name="QuickActions" Orientation="Horizontal" Margin="8,5,8,5"
+                    HorizontalAlignment="Right" VerticalAlignment="Top">
+            <!-- Guardar en el equipo: visible en cualquier documento abierto -->
+            <Button Style="{StaticResource Button.Primary}" Padding="10,4" Margin="0,0,4,0"
+                    ToolTip="{s:Tr Tip_Save}" Command="{Binding SaveCommand}"
+                    AutomationProperties.Name="{s:Tr Action_Save}"
+                    Visibility="{Binding IsDocumentActive, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE74E;" FontFamily="{StaticResource Font.Icons}" FontSize="14" VerticalAlignment="Center"/>
+                    <TextBlock Text="{s:Tr Action_Save}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <!-- Deshacer / rehacer, como la barra de acceso rápido de Office (no quitan el foco al documento) -->
+            <Button Style="{StaticResource Button.Icon}" Content="&#xE7A7;" FontSize="15" Focusable="False"
+                    ToolTip="{s:Tr Tip_Undo}" Command="{Binding UndoCommand}"
+                    AutomationProperties.Name="{s:Tr Tip_Undo}"
+                    Visibility="{Binding IsDocumentActive, Converter={StaticResource BoolToVisibility}}"/>
+            <Button Style="{StaticResource Button.Icon}" Content="&#xE7A6;" FontSize="15" Focusable="False"
+                    ToolTip="{s:Tr Tip_Redo}" Command="{Binding RedoCommand}"
+                    AutomationProperties.Name="{s:Tr Tip_Redo}"
+                    Visibility="{Binding IsDocumentActive, Converter={StaticResource BoolToVisibility}}"/>
+            <Button Style="{StaticResource Button.Icon}" Content="&#xE792;" FontSize="14" Margin="0,0,6,0"
+                    ToolTip="{s:Tr Tip_SaveAs}" Command="{Binding SaveAsCommand}"
+                    Visibility="{Binding IsDocumentActive, Converter={StaticResource BoolToVisibility}}"/>
+            <Button Style="{StaticResource Button.Icon}" Content="&#xE8E5;" FontSize="14"
+                    ToolTip="{s:Tr Tip_Open}" Command="{Binding OpenCommand}"/>
+            <Button Style="{StaticResource Button.Icon}" Content="&#xEA90;" FontSize="14"
+                    ToolTip="{s:Tr Tip_ExportPdf}" Command="{Binding ExportPdfCommand}"/>
+            <Button Style="{StaticResource Button.Icon}" Content="&#xE99A;" FontSize="14"
+                    ToolTip="{s:Tr Tip_Assistant}" Command="{Binding ToggleAssistantCommand}"/>
+            <Button Style="{StaticResource Button.Icon}" Content="&#xE713;" FontSize="14"
+                    ToolTip="{s:Tr Tip_Settings}" Command="{Binding ShowSettingsCommand}"/>
+        </StackPanel>
 
         <!-- Barra de estado -->
         <Border Grid.Row="1" Grid.ColumnSpan="2" Padding="12,2">

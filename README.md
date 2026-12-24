@@ -10,7 +10,39 @@ Suite ofimática nativa para Windows 10/11 (C# · .NET 8 · WPF · MVVM) pensada
 | NovaCalc — hoja de cálculo | Verde | ✅ Fase 3 |
 | NovaSlides — presentaciones | Naranja | ✅ Fase 4 |
 | NovaPDF — editor PDF + exportación PDF/PDF-A | Carmesí | ✅ Fase 5 |
-| Asistente de IA local (Ollama / LM Studio) | — | Fase 6 |
+| Asistente de IA local (Ollama / LM Studio) | — | ✅ Fase 6 |
+
+## Capturas
+
+### Inicio
+
+Creación rápida, plantillas y documentos recientes.
+
+![Inicio](docs/capturas/inicio.png)
+
+### NovaWriter
+
+Procesador de textos (.docx).
+
+![NovaWriter](docs/capturas/novawriter.png)
+
+### NovaCalc
+
+Hoja de cálculo con fórmulas, formato condicional y gráficos (.xlsx).
+
+![NovaCalc](docs/capturas/novacalc.png)
+
+### NovaSlides
+
+Presentaciones con notas, transiciones y animaciones (.pptx).
+
+![NovaSlides](docs/capturas/novaslides.png)
+
+### NovaPDF
+
+Lectura, comentarios, edición, formularios y firma de PDF.
+
+![NovaPDF](docs/capturas/novapdf.png)
 
 ## Qué incluye la fase 1
 
@@ -159,4 +191,5 @@ dotnet run --project src\NovaOffice.App
 Documentación:
 - [Arquitectura](docs/ARQUITECTURA.md)
 - [Compilación, instalador y Ollama](docs/COMPILACION.md)
+- [Cambios de cada versión](CHANGELOG.md)
 - [Pruebas recomendadas (incluida la del apagón)](docs/PRUEBAS.md)

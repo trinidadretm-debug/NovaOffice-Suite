@@ -54,8 +54,9 @@ public sealed class DocxReader
         {
             throw new InvalidDataException("El archivo no es un documento de Word válido o está dañado.", ex);
         }
-        catch (System.IO.FileFormatException ex)
+        catch (Exception ex) when (ex is not (InvalidDataException or OutOfMemoryException))
         {
+            // XML mal formado, valores imposibles, partes que faltan…
             throw new InvalidDataException("El archivo no es un documento de Word válido o está dañado.", ex);
         }
     }

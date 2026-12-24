@@ -32,7 +32,7 @@
 | Gramática | `Gramatica_local_espanol`, `Gramatica_local_ingles` | «a el»→«al», «de el»→«del», palabras repetidas, espacios y signos ¿?; sin falsos positivos con «1,5» o «de él». |
 | Escritura real | `Autocorreccion_al_escribir`, `Control_de_cambios_al_escribir_y_borrar`, `Buscar_reemplazar_y_estadisticas` | Tecleo carácter a carácter en un RichTextBox con los controladores reales. |
 
-## Automáticas (fase 3) — `dotnet test tests\NovaOffice.Calc.Tests` (104 pruebas)
+## Automáticas (fase 3) — `dotnet test tests\NovaOffice.Calc.Tests` (117 pruebas)
 
 | Área | Qué se comprueba |
 |---|---|
@@ -47,7 +47,7 @@
 | Operaciones | Ordenar con fórmulas, autofiltro, series (meses, 5-10-15, «Factura 007»), copiar/pegar, pegar valores, tabla dinámica con totales y actualización, formato condicional, validación, CSV con acentos y RD$. |
 | Plantillas | Las 4 plantillas calculan sin errores, generan .xlsx válido; la factura calcula ITBIS y total. |
 
-## Automáticas (fase 4) — `dotnet test tests\NovaOffice.Slides.Tests` (21 pruebas)
+## Automáticas (fase 4) — `dotnet test tests\NovaOffice.Slides.Tests` (22 pruebas)
 
 | Área | Qué se comprueba |
 |---|---|
@@ -61,7 +61,7 @@
 | Dibujo | Las 8 diapositivas de la plantilla se dibujan en los 8 temas; PNG de 1920 × 1080; iconos y portadas. |
 | Presentación | Avance por clics con animaciones, diapositivas ocultas, volver atrás, fin, «6 + Entrar», pantalla negra. |
 
-## Automáticas (fase 5) — `dotnet test tests\NovaOffice.Pdf.Tests` (34 pruebas)
+## Automáticas (fase 5) — `dotnet test tests\NovaOffice.Pdf.Tests` (35 pruebas)
 
 | Área | Qué se comprueba |
 |---|---|
@@ -78,7 +78,7 @@
 | Exportación | NovaWriter (marcadores por niveles, hipervínculos, comentarios, intervalo, PDF/A), NovaCalc (todas las hojas, ajustar a una página), NovaSlides (diapositivas a 960 × 540 pt, notas, documento). |
 | Documento | Deshacer/rehacer de NovaPDF; un PDF abierto con contraseña se guarda protegido de nuevo. |
 
-## Automáticas (fase 6) — `dotnet test tests\NovaOffice.AI.Tests` (18 pruebas)
+## Automáticas (fase 6) — `dotnet test tests\NovaOffice.AI.Tests` (21 pruebas)
 
 | Área | Qué se comprueba |
 |---|---|

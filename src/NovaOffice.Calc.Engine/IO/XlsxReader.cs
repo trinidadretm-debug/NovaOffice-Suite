@@ -33,8 +33,9 @@ public static class XlsxReader
         {
             throw new InvalidDataException("El archivo no es un libro de Excel válido o está dañado.", ex);
         }
-        catch (System.IO.FileFormatException ex)
+        catch (Exception ex) when (ex is not (InvalidDataException or OutOfMemoryException))
         {
+            // XML mal formado, valores imposibles, partes que faltan…
             throw new InvalidDataException("El archivo no es un libro de Excel válido o está dañado.", ex);
         }
     }
@@ -81,21 +82,26 @@ public static class XlsxReader
         if (view?.ShowGridLines?.Value == false) sheet.ShowGridLines = false;
         if (view?.GetFirstChild<Pane>() is { } pane && pane.State?.Value == PaneStateValues.Frozen)
         {
-            sheet.FreezeCols = (int)(pane.HorizontalSplit?.Value ?? 0);
-            sheet.FreezeRows = (int)(pane.VerticalSplit?.Value ?? 0);
+            sheet.FreezeCols = (int)Math.Clamp(pane.HorizontalSplit?.Value ?? 0, 0, 200);
+            sheet.FreezeRows = (int)Math.Clamp(pane.VerticalSplit?.Value ?? 0, 0, 1000);
         }
 
         foreach (var col in ws.GetFirstChild<Columns>()?.Elements<Column>() ?? Enumerable.Empty<Column>())
         {
             if (col.Width?.Value is not { } width || col.Min?.Value is not { } min || col.Max?.Value is not { } max) continue;
+            if (min is 0 or > CellRef.MaxCols) continue;
             for (var c = min; c <= Math.Min(max, min + 200); c++)
                 sheet.ColumnWidths[(int)c - 1] = col.Hidden?.Value == true ? 0 : XlsxWriter.CharsToPixels(width);
         }
 
         var sharedFormulas = new Dictionary<uint, (Node Node, CellRef Origin)>();
+        var nextRow = 0;
         foreach (var row in ws.GetFirstChild<SheetData>()?.Elements<Row>() ?? Enumerable.Empty<Row>())
         {
-            var rowIndex = (int)(row.RowIndex?.Value ?? 1) - 1;
+            // El número de fila es opcional: sin él, es la siguiente a la anterior.
+            var rowIndex = row.RowIndex?.Value is { } number ? (int)Math.Min(number, int.MaxValue) - 1 : nextRow;
+            if (rowIndex is < 0 or >= CellRef.MaxRows) continue;
+            nextRow = rowIndex + 1;
             if (row.CustomHeight?.Value == true && row.Height?.Value is { } h) sheet.RowHeights[rowIndex] = Math.Round(h * 96 / 72);
             if (row.Hidden?.Value == true) sheet.HiddenRows.Add(rowIndex);
 
@@ -108,7 +114,7 @@ public static class XlsxReader
                 if (c.StyleIndex?.Value is { } si && si < styles.Count) cell.Style = styles[(int)si];
                 cell.Value = ReadValue(c, strings);
                 cell.Formula = ReadFormula(c.CellFormula, at, sharedFormulas);
-                if (!cell.IsEmpty) sheet.Set(at, cell);
+                if (!cell.IsEmpty && at.IsValid) sheet.Set(at, cell);
             }
         }
 
@@ -151,8 +157,8 @@ public static class XlsxReader
     private static (double X, double Y) MarkerToPixels(Worksheet sheet, OpenXmlCompositeElement? marker)
     {
         if (marker is null) return (0, 0);
-        var col = int.TryParse(marker.GetFirstChild<XDR.ColumnId>()?.Text, out var c) ? c : 0;
-        var row = int.TryParse(marker.GetFirstChild<XDR.RowId>()?.Text, out var r) ? r : 0;
+        var col = int.TryParse(marker.GetFirstChild<XDR.ColumnId>()?.Text, out var c) ? Math.Clamp(c, 0, CellRef.MaxCols) : 0;
+        var row = int.TryParse(marker.GetFirstChild<XDR.RowId>()?.Text, out var r) ? Math.Clamp(r, 0, CellRef.MaxRows) : 0;
         var colOff = long.TryParse(marker.GetFirstChild<XDR.ColumnOffset>()?.Text, out var co) ? co / 9525.0 : 0;
         var rowOff = long.TryParse(marker.GetFirstChild<XDR.RowOffset>()?.Text, out var ro) ? ro / 9525.0 : 0;
         double x = colOff, y = rowOff;
@@ -167,7 +173,7 @@ public static class XlsxReader
         var type = c.DataType?.Value;
         if (type == CellValues.InlineString) return c.InlineString?.Text?.Text ?? string.Concat(c.InlineString?.Descendants<Text>().Select(t => t.Text) ?? Array.Empty<string>());
         if (text is null) return null;
-        if (type == CellValues.SharedString) return int.TryParse(text, out var i) && i < strings.Count ? strings[i] : "";
+        if (type == CellValues.SharedString) return int.TryParse(text, out var i) && i >= 0 && i < strings.Count ? strings[i] : "";
         if (type == CellValues.Boolean) return text == "1";
         if (type == CellValues.Error) return CalcError.FromCode(text) ?? CalcError.Value;
         if (type == CellValues.String) return text;

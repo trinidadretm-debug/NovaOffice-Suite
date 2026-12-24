@@ -67,8 +67,18 @@ public sealed class CoreServices : IAsyncDisposable
             // El documento ya está guardado; el historial es un extra y no debe bloquear.
             AppLog.Warn($"No se pudo archivar la versión de {path}", ex);
         }
-        AutoSave.MarkSavedToDisk(document);
-        Recent.Touch(path, document.ModuleId);
+        // Si el usuario siguió editando mientras se guardaba, el documento continúa con cambios pendientes
+        // y conserva su copia de recuperación.
+        var stamp = document.ChangeStamp;
+        if (!document.IsDirty) AutoSave.MarkSavedToDisk(document, stamp);
+        try
+        {
+            Recent.Touch(path, document.ModuleId);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            AppLog.Warn("No se pudo actualizar la lista de recientes", ex);
+        }
     }
 
     private void OnSettingsChanged(object? sender, AppSettings settings)

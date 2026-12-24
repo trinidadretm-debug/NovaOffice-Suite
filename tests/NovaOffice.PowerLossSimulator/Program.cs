@@ -65,16 +65,23 @@ public static class Payload
     public static bool TryRead(string path, out long generation)
     {
         generation = 0;
-        try
+        // «En uso» no es «dañado»: un proceso recién terminado o el antivirus pueden retener el archivo un instante.
+        // Sólo se reintenta la lectura; si el contenido no es válido, falla a la primera.
+        byte[] data;
+        for (var attempt = 1; ; attempt++)
         {
             if (!File.Exists(path)) return false;
-            var data = File.ReadAllBytes(path);
-            if (data.Length < 40) return false;
-            var hash = SHA256.HashData(data.AsSpan(0, data.Length - 32));
-            if (!hash.AsSpan().SequenceEqual(data.AsSpan(data.Length - 32))) return false;
-            generation = BitConverter.ToInt64(data, 0);
-            return true;
+            try
+            {
+                data = File.ReadAllBytes(path);
+                break;
+            }
+            catch (IOException) when (attempt < 50) { Thread.Sleep(100); }
         }
-        catch (IOException) { return false; }
+        if (data.Length < 40) return false;
+        var hash = SHA256.HashData(data.AsSpan(0, data.Length - 32));
+        if (!hash.AsSpan().SequenceEqual(data.AsSpan(data.Length - 32))) return false;
+        generation = BitConverter.ToInt64(data, 0);
+        return true;
     }
 }

@@ -236,9 +236,10 @@ public sealed class CalcEngine
         {
             target.Value = ex.Error;
         }
-        catch (StackOverflowException)
+        catch (Exception ex) when (ex is ArithmeticException or ArgumentException or InvalidOperationException or FormatException or IndexOutOfRangeException or InvalidCastException)
         {
-            target.Value = CalcError.Circular;
+            // Datos que una función no esperaba: error en esa celda, sin dejar el resto del libro a medio calcular.
+            target.Value = CalcError.Value;
         }
         finally
         {
@@ -269,6 +270,27 @@ public sealed class CalcEngine
         {
             return ex.Error;
         }
+    }
+}
+
+/// <summary>Continúa un cálculo muy profundo en un hilo con pila grande, esperando su resultado.</summary>
+internal static class DeepStack
+{
+    private const int StackBytes = 256 * 1024 * 1024; // sólo se reserva; la memoria se usa según haga falta
+
+    public static T Run<T>(Func<T> action)
+    {
+        T result = default!;
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? error = null;
+        var thread = new Thread(() =>
+        {
+            try { result = action(); }
+            catch (Exception ex) { error = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex); }
+        }, StackBytes) { IsBackground = true, CurrentCulture = Thread.CurrentThread.CurrentCulture };
+        thread.Start();
+        thread.Join();
+        error?.Throw();
+        return result;
     }
 }
 

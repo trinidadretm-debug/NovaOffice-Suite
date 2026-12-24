@@ -30,6 +30,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        AccessibleNames.Enable();
 
         // 1) Una sola instancia: si ya hay una abierta, se le pasan los archivos y salimos.
         // Con otra carpeta de datos (NOVAOFFICE_DATA_DIR, pruebas) no se comparte recuperación: es otra instancia.
@@ -40,7 +41,9 @@ public partial class App : Application
         _singleInstance = new SingleInstance(appId);
         if (!_singleInstance.IsFirstInstance)
         {
-            if (!_singleInstance.SendToFirstInstance(e.Args))
+            // Las rutas relativas lo son respecto a esta instancia, no a la que ya está abierta.
+            var args = e.Args.Where(a => a.Trim().Length > 0).Select(a => a.StartsWith("--", StringComparison.Ordinal) ? a : Path.GetFullPath(a)).ToArray();
+            if (!_singleInstance.SendToFirstInstance(args))
             {
                 // No se abre una segunda copia: compartiría la carpeta de recuperación.
                 Localizer.Instance.Initialize(Path.Combine(AppContext.BaseDirectory, "Languages"), "es");
@@ -239,15 +242,31 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Fuerza una ronda de autoguardado con límite de tiempo. Se ejecuta fuera del hilo de
-    /// la interfaz y con tiempo máximo para no colgarse si un documento necesita ese hilo.
+    /// Fuerza una ronda de autoguardado con límite de tiempo. Los documentos se leen en el hilo de la
+    /// interfaz: si se llama desde él no se puede bloquear, así que se siguen atendiendo sus mensajes
+    /// mientras se espera (si no, la copia de emergencia nunca llegaría a escribirse).
     /// </summary>
     private void FlushRecovery(TimeSpan timeout)
     {
         if (_core is null) return;
         try
         {
-            Task.Run(() => _core.AutoSave.SaveNowAsync()).Wait(timeout);
+            var task = Task.Run(() => _core.AutoSave.SaveNowAsync());
+            if (Dispatcher.CheckAccess() && !Dispatcher.HasShutdownStarted)
+            {
+                var frame = new DispatcherFrame();
+                task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+                using var limit = new Timer(_ => frame.Continue = false, null, timeout, Timeout.InfiniteTimeSpan);
+                Dispatcher.PushFrame(frame);
+                if (task.IsFaulted) AppLog.Error("No se pudo completar el autoguardado de emergencia", task.Exception);
+                else if (!task.IsCompleted) AppLog.Warn("El autoguardado de emergencia no terminó a tiempo");
+            }
+            else task.Wait(timeout);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // El error llegó durante el dibujo de la ventana: ahí WPF no permite atender mensajes.
+            AppLog.Error("Autoguardado de emergencia aplazado", ex);
         }
         catch (AggregateException ex)
         {

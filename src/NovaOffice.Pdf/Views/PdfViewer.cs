@@ -215,7 +215,10 @@ public sealed class PdfViewer : Grid
         if (_doc is null) return;
         var scale = Scale;
         var maxWidth = _sizes.Count == 0 ? 0 : _sizes.Max(s => s.Width) * scale;
-        var width = Math.Max(maxWidth + 2 * Gap, _scroll.ViewportWidth > 0 ? _scroll.ViewportWidth : ActualWidth);
+        // Se descuenta la barra vertical aunque todavía no se vea: si no, al aparecer obligaría a sacar la horizontal.
+        var needsBar = Gap + _sizes.Sum(s => s.Height * scale + Gap) > ActualHeight;
+        var visible = Math.Max(0, ActualWidth - (needsBar ? SystemParameters.VerticalScrollBarWidth : 0));
+        var width = Math.Max(maxWidth + 2 * Gap, visible);
         _tops = new List<double>();
         var y = Gap;
         for (var i = 0; i < _sizes.Count; i++)
@@ -291,8 +294,10 @@ public sealed class PdfViewer : Grid
         if (_doc is null || _sizes.Count == 0) return;
         var available = Math.Max(100, (ActualWidth > 0 ? ActualWidth : 800) - 2 * Gap - SystemParameters.VerticalScrollBarWidth);
         var page = _sizes[Math.Clamp(_currentPage, 0, _sizes.Count - 1)];
-        _zoom = 0;
-        SetZoom(available / (page.Width * 96 / 72));
+        // Se conserva lo que se ve arriba; recién abierto, eso es el principio del documento.
+        if (_tops.Count != _sizes.Count) Layout();
+        SetZoom(available / (page.Width * 96 / 72), new Point(_scroll.ViewportWidth / 2, 0));
+        Layout();
     }
 
     public void FitPage()
@@ -302,7 +307,7 @@ public sealed class PdfViewer : Grid
         var w = Math.Max(100, ActualWidth - 2 * Gap - SystemParameters.VerticalScrollBarWidth);
         var h = Math.Max(100, ActualHeight - 2 * Gap);
         var current = _currentPage;
-        _zoom = 0;
+        if (_tops.Count != _sizes.Count) Layout();
         SetZoom(Math.Min(w / (page.Width * 96 / 72), h / (page.Height * 96 / 72)));
         GoToPage(current);
     }
@@ -390,6 +395,8 @@ public sealed class PdfViewer : Grid
                 if (version != _version || t.Result is null) return;
                 _cache[page] = (scale, t.Result);
                 if (page < _pageImages.Count) _pageImages[page].Source = t.Result;
+                // Si el zoom cambió mientras se dibujaba, se repite a la escala actual (si no, queda borrosa).
+                UpdateVisiblePages();
             }, (SynchronizationContext.Current is null ? TaskScheduler.Current : TaskScheduler.FromCurrentSynchronizationContext()));
         }
     }

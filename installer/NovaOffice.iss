@@ -8,7 +8,7 @@
 ; ───────────────────────────────────────────────────────────────────────────
 
 #define AppName      "NovaOffice Suite"
-#define AppVersion   "0.6.0"
+#define AppVersion   "0.6.1"
 #define AppPublisher "NovaOffice"
 #define AppExe       "NovaOffice.exe"
 #define PublishDir   "publish"

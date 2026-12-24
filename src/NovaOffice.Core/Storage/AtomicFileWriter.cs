@@ -77,9 +77,15 @@ public static class AtomicFileWriter
         {
             const uint MOVEFILE_REPLACE_EXISTING = 0x1;
             const uint MOVEFILE_WRITE_THROUGH = 0x8;
-            if (!MoveFileExW(tempPath, targetPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            for (var attempt = 1; !MoveFileExW(tempPath, targetPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); attempt++)
             {
                 var error = Marshal.GetLastWin32Error();
+                // Acceso denegado o archivo en uso: el antivirus o el indexador suelen soltarlo enseguida.
+                if (error is 5 or 32 or 33 && attempt < 8)
+                {
+                    Thread.Sleep(25 * attempt);
+                    continue;
+                }
                 throw new IOException($"No se pudo reemplazar '{targetPath}': {new Win32Exception(error).Message}",
                     error);
             }

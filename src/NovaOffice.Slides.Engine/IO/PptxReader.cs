@@ -23,6 +23,19 @@ public static class PptxReader
 
     public static Presentation Read(Stream stream)
     {
+        try
+        {
+            return ReadCore(stream);
+        }
+        catch (Exception ex) when (ex is not (InvalidDataException or OutOfMemoryException))
+        {
+            // Paquete ilegible, XML mal formado, partes que faltan…
+            throw new InvalidDataException("El archivo no es una presentación válida o está dañado.", ex);
+        }
+    }
+
+    private static Presentation ReadCore(Stream stream)
+    {
         using var doc = PresentationDocument.Open(stream, false);
         var presPart = doc.PresentationPart ?? throw new InvalidDataException("El archivo no contiene una presentación.");
         var presXml = Load(presPart);
@@ -651,14 +664,17 @@ public static class PptxReader
         {
             var cache = source?.Descendants().FirstOrDefault(d => d.Name.LocalName is "strCache" or "numCache" or "strLit" or "numLit");
             if (cache is null) return new List<string>();
-            var count = (int?)cache.Element(C + "ptCount")?.Attribute("val") ?? 0;
+            // El archivo declara cuántos puntos hay; se limita para que un valor absurdo no agote la memoria.
+            const int maxPoints = 100_000;
             var points = cache.Elements(C + "pt").ToList();
-            count = Math.Max(count, points.Select(p => ((int?)p.Attribute("idx") ?? 0) + 1).DefaultIfEmpty(0).Max());
+            var declared = ParseInt((string?)cache.Element(C + "ptCount")?.Attribute("val")) ?? 0;
+            var used = points.Select(p => (ParseInt((string?)p.Attribute("idx")) ?? 0) + 1).DefaultIfEmpty(0).Max();
+            var count = (int)Math.Clamp(Math.Max(declared, used), 0, maxPoints);
             var values = Enumerable.Repeat("", count).ToList();
             foreach (var pt in points)
             {
-                var idx = (int?)pt.Attribute("idx") ?? 0;
-                if (idx >= 0 && idx < count) values[idx] = (string?)pt.Element(C + "v") ?? "";
+                var idx = ParseInt((string?)pt.Attribute("idx")) ?? 0;
+                if (idx >= 0 && idx < count) values[(int)idx] = (string?)pt.Element(C + "v") ?? "";
             }
             return values;
         }

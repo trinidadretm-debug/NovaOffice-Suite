@@ -38,7 +38,7 @@
                             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" IsItemsHost="True" Margin="6,2,0,0"/>
                             <Border MinHeight="96" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="4,4,4,0">
                                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                                    <ContentPresenter ContentSource="SelectedContent"/>
+                                    <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
                                 </ScrollViewer>
                             </Border>
                         </DockPanel>

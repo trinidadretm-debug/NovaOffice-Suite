@@ -13,7 +13,7 @@ public static class AppLog
         foreach (var old in Directory.EnumerateFiles(logsDirectory, "novaoffice-*.log")
                      .Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-14)))
         {
-            try { File.Delete(old); } catch (IOException) { }
+            try { File.Delete(old); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 

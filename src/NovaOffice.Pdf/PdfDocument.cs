@@ -210,9 +210,11 @@ public sealed class PdfDocument : IDocumentTab, IDisposable, IAssistantTarget, I
 
     public async Task SaveToAsync(string path, CancellationToken cancellationToken)
     {
+        long stamp = 0;
         var bytes = await _dispatcher.InvokeAsync(() =>
         {
             _view?.CommitPendingEdits();
+            stamp = ChangeStamp;
             return BytesForDisk();
         });
         await AtomicFileWriter.WriteAllBytesAsync(path, bytes, cancellationToken);
@@ -220,7 +222,7 @@ public sealed class PdfDocument : IDocumentTab, IDisposable, IAssistantTarget, I
         {
             FilePath = path;
             _displayOverride = null;
-            IsDirty = false;
+            IsDirty = ChangeStamp != stamp; // si se editó mientras se guardaba, quedan cambios
             StateChanged?.Invoke(this, EventArgs.Empty);
         });
     }
@@ -295,7 +297,21 @@ public sealed class PdfModule : IDocumentModule
     public async Task<IDocumentTab> OpenRecoveredAsync(string snapshotPath, string? originalPath, string displayName, CancellationToken cancellationToken)
     {
         var bytes = await File.ReadAllBytesAsync(snapshotPath, cancellationToken);
+        // La copia de recuperación no está cifrada. Si el original tenía contraseña, no se guarda encima sin
+        // protección: queda como documento nuevo y el usuario elige dónde guardarlo.
+        if (originalPath is not null && IsProtected(originalPath)) originalPath = null;
         return new PdfDocument(bytes, originalPath, _services, startDirty: true, displayName: displayName);
+    }
+
+    private static bool IsProtected(string path)
+    {
+        try
+        {
+            using var doc = PdfiumDocument.Load(File.ReadAllBytes(path));
+            return doc.IsEncrypted;
+        }
+        catch (PdfPasswordException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
     }
 }
 

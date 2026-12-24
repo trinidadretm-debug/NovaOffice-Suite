@@ -386,7 +386,7 @@ public class EditingTests
         Assert.Equal(2, converted.PageCount);
         Assert.Contains("García", converted.GetPageText(1));
         Assert.Equal("Inicio", converted.GetBookmarks()[0].Title);
-        Assert.Single(converted.Search("noviembre", false, false).Where(h => h.PageIndex == 0));
+        Assert.Single(converted.Search("noviembre", false, false), h => h.PageIndex == 0);
     }
 
     [Fact]

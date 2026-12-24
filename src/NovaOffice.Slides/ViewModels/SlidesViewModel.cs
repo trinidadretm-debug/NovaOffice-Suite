@@ -1035,7 +1035,11 @@ public sealed partial class SlidesViewModel : ObservableObject, ISlideEditorHost
     {
         var slide = CurrentSlide;
         var items = slide.Elements.Where(Canvas.Selection.Contains).ToList();
-        if (items.Count == 0) return;
+        if (items.Count == 0)
+        {
+            DuplicateSlide(); // sin nada seleccionado, como PowerPoint: se duplica la diapositiva
+            return;
+        }
         var copies = items.Select(e => e.Clone()).ToList();
         Commit("Duplicar", () =>
         {

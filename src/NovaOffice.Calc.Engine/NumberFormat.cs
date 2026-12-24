@@ -93,8 +93,9 @@ public static partial class NumberFormatter
         section = Brackets().Replace(section, "");
 
         if (IsDateFormat(section)) return new FormattedValue(FormatDate(value, section), color, true);
-        var text = FormatNumeric(value, section);
-        if (sections.Count == 1 && d < 0 && !text.StartsWith('-')) text = "-" + text;
+        // Con una sola sección el signo va delante de todo («-RD$1,500.00»), no entre la moneda y el número.
+        var text = FormatNumeric(Math.Abs(value), section);
+        if (sections.Count == 1 && d < 0) text = "-" + text;
         return new FormattedValue(text, color, true);
     }
 

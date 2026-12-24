@@ -1,6 +1,7 @@
 {
   "_LanguageName": "Español",
   "App_Title": "NovaOffice Suite",
+  "Save_OpenInOtherTab": "«{0}» está abierto en otra pestaña. Elija otro nombre o cierre antes esa pestaña.",
   "Action_Save": "Guardar",
   "Tip_Undo": "Deshacer el último cambio (Ctrl+Z)",
   "Tip_Redo": "Rehacer lo deshecho (Ctrl+Y)",

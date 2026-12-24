@@ -1,6 +1,7 @@
 {
   "_LanguageName": "English",
   "App_Title": "NovaOffice Suite",
+  "Save_OpenInOtherTab": "“{0}” is open in another tab. Choose another name or close that tab first.",
   "Action_Save": "Save",
   "Tip_Undo": "Undo the last change (Ctrl+Z)",
   "Tip_Redo": "Redo (Ctrl+Y)",

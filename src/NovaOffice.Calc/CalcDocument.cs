@@ -144,9 +144,11 @@ public sealed class CalcDocument : IDocumentTab, IPdfExportable, IAssistantTarge
     public async Task SaveToAsync(string path, CancellationToken cancellationToken)
     {
         var extension = Path.GetExtension(path).ToLowerInvariant();
+        long stamp = 0;
         var bytes = await _dispatcher.InvokeAsync(() =>
         {
             _view?.CommitPendingEdit();
+            stamp = ChangeStamp;
             return extension switch
             {
                 ".csv" => Csv.Export(_view?.ViewModel.ActiveSheet ?? Workbook.Sheets[0]),
@@ -159,7 +161,7 @@ public sealed class CalcDocument : IDocumentTab, IPdfExportable, IAssistantTarge
         {
             FilePath = path;
             _displayOverride = null;
-            IsDirty = false;
+            IsDirty = ChangeStamp != stamp; // si se editó mientras se guardaba, quedan cambios
             StateChanged?.Invoke(this, EventArgs.Empty);
         });
     }
@@ -221,7 +223,8 @@ public sealed class CalcModule : IDocumentModule
     {
         var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
         var extension = Path.GetExtension(path);
-        var wb = CalcDocument.Load(bytes, extension);
+        // Fuera del hilo de la interfaz: un libro grande no congela la ventana mientras se abre.
+        var wb = await Task.Run(() => CalcDocument.Load(bytes, extension), cancellationToken);
         if (extension.Equals(".xltx", StringComparison.OrdinalIgnoreCase))
             return new CalcDocument(wb, null, _services, true, Path.GetFileNameWithoutExtension(path));
         return new CalcDocument(wb, path, _services);

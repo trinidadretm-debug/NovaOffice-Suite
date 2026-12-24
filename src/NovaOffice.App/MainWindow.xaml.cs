@@ -8,6 +8,7 @@ namespace NovaOffice.App;
 public partial class MainWindow : Window
 {
     private bool _closeConfirmed;
+    private bool _closing;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -55,7 +56,12 @@ public partial class MainWindow : Window
         // Las preguntas de "¿Guardar cambios?" son asíncronas: se cancela este cierre
         // y se vuelve a cerrar cuando el usuario ha decidido.
         e.Cancel = true;
-        if (await ViewModel.PrepareToExitAsync())
+        if (_closing) return; // ya se está preguntando o guardando
+        _closing = true;
+        bool ready;
+        try { ready = await ViewModel.PrepareToExitAsync(); }
+        finally { _closing = false; }
+        if (ready)
         {
             _closeConfirmed = true;
             // Si no hubo preguntas seguimos dentro de OnClosing: WPF no permite llamar a

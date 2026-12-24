@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using NovaOffice.Core.Storage;
 
 namespace NovaOffice.Core.Data;
 
@@ -20,17 +21,38 @@ public sealed class NovaDatabase
             Cache = SqliteCacheMode.Private,
             Pooling = true,
         }.ToString();
-        Migrate();
+        try
+        {
+            Migrate();
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is 11 or 26) // SQLITE_CORRUPT, SQLITE_NOTADB
+        {
+            // Configuración dañada: se aparta (no se borra) y se empieza con una nueva. Sin esto, la suite no arrancaría.
+            AppLog.Error("La base de datos local está dañada; se crea una nueva", ex);
+            SqliteConnection.ClearAllPools();
+            var suffix = $".danada-{DateTime.Now:yyyyMMdd-HHmmss}";
+            foreach (var file in new[] { databaseFile, databaseFile + "-wal", databaseFile + "-shm" })
+                if (File.Exists(file)) File.Move(file, file + suffix, overwrite: true);
+            Migrate();
+        }
     }
 
     public SqliteConnection Open()
     {
         var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-        using var pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;";
-        pragma.ExecuteNonQuery();
-        return connection;
+        try
+        {
+            connection.Open();
+            using var pragma = connection.CreateCommand();
+            pragma.CommandText = "PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;";
+            pragma.ExecuteNonQuery();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose(); // si no, el archivo queda bloqueado y no se puede apartar uno dañado
+            throw;
+        }
     }
 
     public int Execute(string sql, params (string Name, object? Value)[] parameters)
