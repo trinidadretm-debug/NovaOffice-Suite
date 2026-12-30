@@ -49,14 +49,15 @@ public sealed class PdfDocument : IDocumentTab, IDisposable, IAssistantTarget, I
     private bool _signatureWarningShown;
 
     public PdfDocument(byte[] bytes, string? filePath, PdfServices services, bool startDirty = false, string? displayName = null,
-        string? password = null, bool readOnly = false)
+        string? password = null, bool readOnly = false, PdfProtection? protection = null, byte[]? originalFile = null)
     {
         Bytes = bytes;
         FilePath = filePath;
         Services = services;
         IsDirty = startDirty;
         ChangeStamp = startDirty ? 1 : 0;
-        Protection = password is null ? null : new PdfProtection(password, password, true, true, true, true, true);
+        Protection = protection ?? (password is null ? null : new PdfProtection(password, password, true, true, true, true, true));
+        if (originalFile is not null) Seal(bytes, originalFile);
         IsReadOnly = readOnly;
         _untitledName = $"PDF {Interlocked.Increment(ref _untitledCounter)}";
         _displayOverride = filePath is null ? displayName : null;
@@ -76,6 +77,18 @@ public sealed class PdfDocument : IDocumentTab, IDisposable, IAssistantTarget, I
     /// «Proteger». Null = el archivo se guarda sin contraseña.
     /// </summary>
     public PdfProtection? Protection { get; set; }
+
+    // Archivo cifrado (y quizá firmado) que corresponde exactamente a un contenido sin cifrar. Mientras el
+    // contenido no cambie se guarda ese archivo tal cual: así no se pierden ni la contraseña ni la firma.
+    private (byte[] Plain, byte[] File, PdfProtection? Protection)? _sealed;
+
+    internal void Seal(byte[] plain, byte[] file) => _sealed = (plain, file, Protection);
+
+    private byte[]? SealedFile => _sealed is { } s && Equals(s.Protection, Protection)
+        && (ReferenceEquals(s.Plain, Bytes) || Bytes.AsSpan().SequenceEqual(s.Plain)) ? s.File : null;
+
+    /// <summary>Bytes sobre los que se comprueban las firmas (el archivo cifrado, si lo está).</summary>
+    public byte[] BytesForVerification => SealedFile ?? Bytes;
 
     /// <summary>Abierto sin la contraseña de propietario de un PDF que no permite modificaciones.</summary>
     public bool IsReadOnly { get; }
@@ -195,10 +208,24 @@ public sealed class PdfDocument : IDocumentTab, IDisposable, IAssistantTarget, I
 
     private byte[] BytesForDisk()
     {
-        var bytes = Bytes;
-        // Un documento firmado se guarda tal cual: volver a escribirlo invalidaría la firma.
-        if (Protection is not null && !HasSignatures) bytes = PdfSecurity.Protect(bytes, Protection);
-        return bytes;
+        if (Protection is null) return Bytes;
+        if (SealedFile is { } file) return file;
+        if (Protection.ReaderPasswordUnknown) AskReaderPassword();
+        // Si estaba firmado y se modificó, la firma ya no valía (se avisó al editar): la contraseña se conserva.
+        return PdfSecurity.Protect(Bytes, Protection);
+    }
+
+    /// <summary>
+    /// El archivo se abrió con la contraseña de propietario y los lectores usan otra que no se puede deducir.
+    /// Sin ella, quienes lo abrían dejarían de poder hacerlo.
+    /// </summary>
+    private void AskReaderPassword()
+    {
+        var typed = PasswordPrompt.Ask(Owner, DisplayName,
+            "Este PDF tiene una contraseña de lectura distinta de la suya. Escríbala para que quienes la usan puedan seguir abriéndolo. " +
+            "Si la deja vacía, el archivo sólo se abrirá con la contraseña que usted escribió.", "Guardar")
+            ?? throw new IOException("No se guardó: falta la contraseña de lectura del PDF.");
+        Protection = Protection! with { UserPassword = typed.Length > 0 ? typed : Protection.OwnerPassword, ReaderPasswordUnknown = false };
     }
 
     public async Task WriteSnapshotAsync(Stream destination, CancellationToken cancellationToken)
@@ -262,7 +289,7 @@ public sealed class PdfModule : IDocumentModule
     /// <summary>Abre bytes de PDF pidiendo la contraseña si hace falta.</summary>
     public IDocumentTab Open(byte[] bytes, string? path, string displayName)
     {
-        string? password = null;
+        string? password = null, reader = null;
         var readOnly = false;
         while (true)
         {
@@ -279,12 +306,14 @@ public sealed class PdfModule : IDocumentModule
                     {
                         using var full = PdfiumDocument.Load(bytes, owner);
                         if (!full.CanModify) throw new PdfPasswordException("La contraseña de propietario no es correcta.");
+                        reader = password;
                         password = owner;
                         continue;
                     }
                 }
-                var plain = probe.IsEncrypted ? probe.Save(removeSecurity: true) : bytes;
-                return new PdfDocument(plain, path, _services, displayName: displayName, password: probe.IsEncrypted && !readOnly ? password : null, readOnly: readOnly);
+                if (!probe.IsEncrypted) return new PdfDocument(bytes, path, _services, displayName: displayName);
+                return new PdfDocument(probe.Save(removeSecurity: true), path, _services, displayName: displayName, readOnly: readOnly,
+                    protection: PdfProtection.FromFile(bytes, password, reader), originalFile: bytes);
             }
             catch (PdfPasswordException ex)
             {
@@ -318,12 +347,12 @@ public sealed class PdfModule : IDocumentModule
 /// <summary>Diálogo de contraseña (el usuario la escribe; nunca se guarda en disco).</summary>
 internal static class PasswordPrompt
 {
-    public static string? Ask(Window? owner, string documentName, string message)
+    public static string? Ask(Window? owner, string documentName, string message, string okText = "Abrir")
     {
         var b = new DialogBuilder(owner, "Contraseña — " + documentName, 440, 110);
         b.Note(message);
         var box = b.Row("Contraseña:", new PasswordBox { Padding = new Thickness(4, 3, 4, 3) });
         box.Loaded += (_, _) => box.Focus();
-        return b.Show(okText: "Abrir") ? box.Password : null;
+        return b.Show(okText: okText) ? box.Password : null;
     }
 }

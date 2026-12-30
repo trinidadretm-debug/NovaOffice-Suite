@@ -124,6 +124,12 @@ public sealed unsafe class PdfiumDocument : IDisposable
         get { lock (Pdfium.Sync) return Native.FPDF_GetDocPermissions(Handle); }
     }
 
+    /// <summary>Permisos que el autor da a quien lo abre sin la contraseña de propietario.</summary>
+    public uint UserPermissions
+    {
+        get { lock (Pdfium.Sync) return Native.FPDF_GetDocUserPermissions(Handle); }
+    }
+
     /// <summary>¿El autor permite modificar el contenido? (bit 4 de los permisos).</summary>
     public bool CanModify => !IsEncrypted || (Permissions & 0x8) != 0;
 

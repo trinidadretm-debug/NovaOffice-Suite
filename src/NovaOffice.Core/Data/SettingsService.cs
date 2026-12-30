@@ -35,6 +35,12 @@ public sealed class AppSettings
     /// <summary>Nombre que aparece en comentarios y control de cambios.</summary>
     public string UserName { get; set; } = Environment.UserName;
 
+    /// <summary>Autoridad de sello de tiempo (RFC 3161) para las firmas digitales de PDF. Vacía = sin sello.</summary>
+    public string TimestampServer { get; set; } = "";
+
+    /// <summary>Consultar en GitHub, al arrancar, si hay una versión más reciente (sin enviar datos del usuario).</summary>
+    public bool CheckForUpdates { get; set; }
+
     // Asistente de IA (proveedor local por defecto)
     public string AiProvider { get; set; } = "Ollama";
     public string AiEndpoint { get; set; } = "http://localhost:11434/v1";

@@ -143,7 +143,7 @@ public static class SignatureDialog
 /// <summary>Firma digital: certificado de Windows o archivo .pfx/.p12, motivo, lugar y apariencia visible.</summary>
 public static class DigitalSignatureDialog
 {
-    public static PdfSignatureRequest? Show(Window? owner, int pageCount, int currentPage)
+    public static PdfSignatureRequest? Show(Window? owner, int pageCount, int currentPage, string timestampServer = "")
     {
         var certificates = PdfSecurity.SigningCertificates();
         var b = new DialogBuilder(owner, "Firma digital", 520, 150);
@@ -156,9 +156,16 @@ public static class DigitalSignatureDialog
         var page = b.Row("Página de la firma:", DialogBuilder.Combo(Enumerable.Range(0, pageCount).Select(i => (i, (i + 1).ToString())), currentPage));
         var visible = b.Row("Firma visible:", new CheckBox { IsChecked = true });
         b.Note("La firma visible se coloca en la esquina inferior derecha de la página elegida.");
+        var timestamp = b.Row("Sello de tiempo:", DialogBuilder.Box(timestampServer));
+        b.Note("Opcional: dirección de una autoridad de sellado (RFC 3161), por ejemplo http://timestamp.digicert.com. Certifica la fecha de la firma. Sólo se le envía un resumen cifrado, no el documento.");
         X509Certificate2? chosen = null;
         bool Validate()
         {
+            if (timestamp.Text.Trim().Length > 0 && !(Uri.TryCreate(timestamp.Text.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"))
+            {
+                DialogBuilder.Error(b.Window, "La dirección del sello de tiempo debe empezar por http:// o https://.", "Firma digital");
+                return false;
+            }
             if (cert.SelectedValue is int index)
             {
                 chosen = certificates[index];
@@ -181,7 +188,7 @@ public static class DigitalSignatureDialog
             }
         }
         if (!b.Show(Validate, "Firmar") || chosen is null) return null;
-        return new PdfSignatureRequest(chosen, (int)page.SelectedValue, Rect.Empty, reason.Text, location.Text, "", visible.IsChecked == true);
+        return new PdfSignatureRequest(chosen, (int)page.SelectedValue, Rect.Empty, reason.Text, location.Text, "", visible.IsChecked == true) { TimestampServer = timestamp.Text.Trim() };
     }
 }
 

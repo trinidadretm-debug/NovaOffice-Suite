@@ -577,13 +577,34 @@ public sealed partial class PdfViewModel : ObservableObject, IPdfViewerHost
     private async Task DigitalSign()
     {
         if (_document.IsDirty && DialogBuilder.Confirm(Owner, "La firma digital debe ser el último cambio del documento. ¿Desea firmar ahora la versión actual?", "NovaPDF") == false) return;
-        var request = DigitalSignatureDialog.Show(Owner, Doc.PageCount, CurrentPage);
+        if (_document.IsReadOnly || _document.Protection is { ReaderPasswordUnknown: true })
+        {
+            DialogBuilder.Info(Owner, _document.IsReadOnly
+                ? "Este PDF está protegido contra modificaciones. Ábralo con la contraseña de propietario para firmarlo."
+                : "Haga un cambio y guarde el PDF antes de firmarlo: hace falta su contraseña de lectura para volver a cifrarlo.", "NovaPDF");
+            return;
+        }
+        var settings = _document.Services.Settings();
+        var request = DigitalSignatureDialog.Show(Owner, Doc.PageCount, CurrentPage, settings.TimestampServer);
         if (request is null) return;
+        if (request.TimestampServer != settings.TimestampServer)
+        {
+            var changed = settings.Clone();
+            changed.TimestampServer = request.TimestampServer;
+            _document.Services.SaveSettings(changed);
+        }
         byte[] signed;
+        byte[]? file = null;
         try
         {
             Mouse.Wait();
-            signed = await PdfSecurity.SignAsync(_document.Bytes, request with { DisplayRect = request.Visible ? new Rect(Doc.GetPageSize(request.PageIndex).Width - 250, Doc.GetPageSize(request.PageIndex).Height - 110, 210, 64) : Rect.Empty });
+            signed = await PdfSecurity.SignAsync(_document.Bytes, request with { DisplayRect = request.Visible ? new Rect(Doc.GetPageSize(request.PageIndex).Width - 250, Doc.GetPageSize(request.PageIndex).Height - 110, 210, 64) : Rect.Empty }, _document.Protection);
+            if (_document.Protection is { } protection)
+            {
+                // Firmado y cifrado a la vez: se guardará ese archivo exacto; en pantalla se usa su copia sin cifrar.
+                file = signed;
+                signed = PdfSecurity.RemoveProtection(file, protection.OwnerPassword);
+            }
         }
         catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or InvalidOperationException or InvalidDataException)
         {
@@ -595,14 +616,15 @@ public sealed partial class PdfViewModel : ObservableObject, IPdfViewerHost
             Mouse.Done();
             request.Certificate.Dispose();
         }
-        _document.Apply("Firma digital", _ => signed);
+        if (!_document.Apply("Firma digital", _ => signed)) return;
+        if (file is not null) _document.Seal(signed, file);
         DialogBuilder.Info(Owner, "Documento firmado. Guárdelo ahora: cualquier cambio posterior invalidará la firma.", "NovaPDF");
     }
 
     [RelayCommand]
     private void VerifySignatures()
     {
-        var results = PdfSecurity.Verify(_document.Bytes);
+        var results = PdfSecurity.Verify(_document.BytesForVerification);
         if (results.Count == 0)
         {
             DialogBuilder.Info(Owner, "Este documento no tiene firmas digitales.", "NovaPDF");
@@ -611,7 +633,8 @@ public sealed partial class PdfViewModel : ObservableObject, IPdfViewerHost
         var text = string.Join("\n\n", results.Select((r, i) =>
             $"Firma {i + 1}: {r.Signer}\n" +
             (r.SignedAt is { } at ? $"Fecha: {at:dd/MM/yyyy HH:mm}\n" : "") +
-            (r.Reason.Length > 0 ? $"Motivo: {r.Reason}\n" : "") +
+            (r.TimestampedAt is { } stamp ? $"Sello de tiempo: {stamp:dd/MM/yyyy HH:mm} ({r.TimestampAuthority})\n" : "") +
+            (r.Reason.Length > 0 && _document.Protection is null ? $"Motivo: {r.Reason}\n" : "") +
             (r.IntegrityValid ? "✔ El contenido firmado no se ha modificado.\n" : "✘ " + r.Error + "\n") +
             (r.CoversWholeDocument ? "✔ Cubre todo el documento.\n" : "⚠ El documento tiene cambios añadidos después de firmar.\n") +
             (r.CertificateTrusted ? "✔ Certificado de confianza." : "⚠ El certificado no proviene de una autoridad de confianza en este equipo.") +

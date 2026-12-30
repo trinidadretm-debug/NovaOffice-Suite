@@ -21,6 +21,7 @@ internal static unsafe class Native
     [DllImport(Dll, CallingConvention = Conv)] public static extern int FPDF_GetPageCount(IntPtr doc);
     [DllImport(Dll, CallingConvention = Conv)] public static extern int FPDF_GetSecurityHandlerRevision(IntPtr doc);
     [DllImport(Dll, CallingConvention = Conv)] public static extern uint FPDF_GetDocPermissions(IntPtr doc);
+    [DllImport(Dll, CallingConvention = Conv)] public static extern uint FPDF_GetDocUserPermissions(IntPtr doc);
     [DllImport(Dll, CallingConvention = Conv)] public static extern uint FPDF_GetMetaText(IntPtr doc, byte* tag, void* buffer, uint buflen);
     [DllImport(Dll, CallingConvention = Conv)] public static extern int FPDF_SaveAsCopy(IntPtr doc, FileWrite* fileWrite, uint flags);
     [DllImport(Dll, CallingConvention = Conv)] public static extern int FPDF_ImportPagesByIndex(IntPtr dest, IntPtr src, int* indices, uint length, int index);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -13,9 +14,92 @@ using static NovaOffice.Pdf.Engine.Editing.SharpHelpers;
 namespace NovaOffice.Pdf.Engine.Editing;
 
 /// <summary>Permisos al proteger un PDF.</summary>
-public sealed record PdfProtection(string UserPassword, string OwnerPassword, bool AllowPrint, bool AllowCopy, bool AllowEdit, bool AllowAnnotations, bool AllowForms);
+public sealed record PdfProtection(string UserPassword, string OwnerPassword, bool AllowPrint, bool AllowCopy, bool AllowEdit, bool AllowAnnotations, bool AllowForms)
+{
+    /// <summary>
+    /// Se abrió con la contraseña de propietario y el archivo pide otra a los lectores: hay que conocerla para
+    /// volver a escribirlo, o quedarían sin poder abrirlo.
+    /// </summary>
+    public bool ReaderPasswordUnknown { get; init; }
 
-public sealed record PdfSignatureRequest(X509Certificate2 Certificate, int PageIndex, System.Windows.Rect DisplayRect, string Reason, string Location, string Contact, bool Visible);
+    /// <summary>
+    /// Protección de un PDF ya cifrado que se abrió con <paramref name="password"/>, para conservarla al guardar.
+    /// <paramref name="readerPassword"/> es la contraseña de lectura, si se escribió antes que la de propietario.
+    /// Null si el archivo no está cifrado.
+    /// </summary>
+    public static PdfProtection? FromFile(byte[] file, string? password, string? readerPassword = null)
+    {
+        using var doc = PdfiumDocument.Load(file, password);
+        if (!doc.IsEncrypted) return null;
+        password ??= "";
+        var user = doc.UserPermissions;
+        bool Has(int bit) => (user & (1u << (bit - 1))) != 0;
+        var restricted = !(Has(3) && Has(4) && Has(5) && Has(6) && Has(9));
+        var asOwner = IsOwnerPassword(file, password);
+        var opensWithout = Opens(file, null);
+        string reader;
+        var unknown = false;
+        if (opensWithout) reader = "";
+        else if (!asOwner) reader = password;
+        else if (readerPassword is { Length: > 0 }) reader = readerPassword;
+        else
+        {
+            // Muchos archivos usan la misma contraseña para todo; si no es así, no hay forma de deducir la otra.
+            reader = password;
+            unknown = !IsUserPassword(file, password);
+        }
+        // Sin conocer la de propietario se genera otra al azar: usar la de lectura levantaría las restricciones.
+        var owner = asOwner && password.Length > 0 ? password : restricted || reader.Length == 0 ? RandomPassword() : reader;
+        return new PdfProtection(reader, owner, Has(3), Has(5), Has(4), Has(6), Has(9)) { ReaderPasswordUnknown = unknown };
+    }
+
+    private static string RandomPassword() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
+    private static bool Opens(byte[] file, string? password)
+    {
+        try
+        {
+            using var doc = PdfiumDocument.Load(file, password);
+            return true;
+        }
+        catch (Exception ex) when (ex is PdfPasswordException or InvalidDataException) { return false; }
+    }
+
+    private static bool IsOwnerPassword(byte[] file, string password) => Validity(file, password) is PdfSharp.Pdf.IO.PasswordValidity.OwnerPassword
+        || (Validity(file, password) is null && Restricted(file, password));
+
+    private static bool IsUserPassword(byte[] file, string password) => Validity(file, password) is PdfSharp.Pdf.IO.PasswordValidity.UserPassword;
+
+    // Alternativa cuando PDFsharp no entiende el archivo: con la de propietario se tienen más permisos que los del lector.
+    private static bool Restricted(byte[] file, string password)
+    {
+        using var doc = PdfiumDocument.Load(file, password);
+        return doc.Permissions != doc.UserPermissions;
+    }
+
+    private static PdfSharp.Pdf.IO.PasswordValidity? Validity(byte[] file, string password)
+    {
+        // Para modificar, PDFsharp exige la de propietario; para importar basta la de lectura.
+        bool Accepts(PdfSharp.Pdf.IO.PdfDocumentOpenMode mode)
+        {
+            try
+            {
+                using var ms = new MemoryStream(file);
+                using var doc = PdfSharp.Pdf.IO.PdfReader.Open(ms, password, mode);
+                return true;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
+        }
+        return Accepts(PdfSharp.Pdf.IO.PdfDocumentOpenMode.Modify) ? PdfSharp.Pdf.IO.PasswordValidity.OwnerPassword
+            : Accepts(PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import) ? PdfSharp.Pdf.IO.PasswordValidity.UserPassword : null;
+    }
+}
+
+public sealed record PdfSignatureRequest(X509Certificate2 Certificate, int PageIndex, System.Windows.Rect DisplayRect, string Reason, string Location, string Contact, bool Visible)
+{
+    /// <summary>Servidor de sello de tiempo (RFC 3161). Vacío = la fecha es la del equipo.</summary>
+    public string TimestampServer { get; init; } = "";
+}
 
 /// <summary>Resultado de verificar una firma digital.</summary>
 public sealed record PdfSignatureInfo(
@@ -26,7 +110,12 @@ public sealed record PdfSignatureInfo(
     bool CertificateTrusted,
     string CertificateDetails,
     string Reason,
-    string Error);
+    string Error)
+{
+    /// <summary>Fecha certificada por una autoridad de sellado, si la firma lleva sello de tiempo válido.</summary>
+    public DateTime? TimestampedAt { get; init; }
+    public string TimestampAuthority { get; init; } = "";
+}
 
 /// <summary>Contraseñas, permisos y firmas digitales.</summary>
 public static class PdfSecurity
@@ -37,6 +126,12 @@ public static class PdfSecurity
         if (string.IsNullOrEmpty(protection.UserPassword) && string.IsNullOrEmpty(protection.OwnerPassword))
             throw new ArgumentException("Indique al menos una contraseña.");
         var doc = Open(bytes);
+        Encrypt(doc, protection);
+        return Save(doc);
+    }
+
+    private static void Encrypt(PdfSharp.Pdf.PdfDocument doc, PdfProtection protection)
+    {
         var settings = doc.SecuritySettings;
         settings.UserPassword = protection.UserPassword ?? "";
         // Sin contraseña de propietario, los permisos no protegerían nada: se genera una aleatoria.
@@ -51,7 +146,6 @@ public static class PdfSecurity
         settings.PermitAnnotations = protection.AllowAnnotations;
         settings.PermitFormsFill = protection.AllowForms || protection.AllowAnnotations;
         doc.SecurityHandler.SetEncryptionToV5();
-        return Save(doc);
     }
 
     /// <summary>Quita la contraseña y los permisos (hace falta haber abierto el documento con ella).</summary>
@@ -74,9 +168,10 @@ public static class PdfSecurity
 
     /// <summary>
     /// Firma el documento (CMS/PKCS#7 desprendido, SHA-256). La firma debe ser el último cambio:
-    /// cualquier edición posterior la invalida.
+    /// cualquier edición posterior la invalida. Con <paramref name="protection"/> se cifra en la misma
+    /// escritura (cifrar después de firmar rompería la firma).
     /// </summary>
-    public static async Task<byte[]> SignAsync(byte[] bytes, PdfSignatureRequest request)
+    public static async Task<byte[]> SignAsync(byte[] bytes, PdfSignatureRequest request, PdfProtection? protection = null, HttpClient? http = null)
     {
         var doc = Open(bytes);
         using var mapper = PdfiumDocument.Load(bytes);
@@ -85,7 +180,7 @@ public static class PdfSecurity
         var b = mapper.DisplayToPdf(request.PageIndex, request.DisplayRect.BottomRight);
         var left = Math.Min(a.X, b.X);
         var top = pageHeight - Math.Max(a.Y, b.Y);
-        var signer = new CmsSigner(request.Certificate);
+        var signer = new CmsSigner(request.Certificate, request.TimestampServer, http);
         var options = new DigitalSignatureOptions
         {
             PageIndex = request.PageIndex,
@@ -96,26 +191,56 @@ public static class PdfSecurity
             Rectangle = request.Visible ? new XRect(left, top, Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y)) : new XRect(0, 0, 0, 0),
             AppearanceHandler = new Appearance(signer.CertificateName, request.Reason, request.Location),
         };
+        if (protection is not null) Encrypt(doc, protection);
         DigitalSignatureHandler.ForDocument(doc, signer, options);
         using var ms = new MemoryStream();
         await doc.SaveAsync(ms, false);
         return ms.ToArray();
     }
 
-    private sealed class CmsSigner(X509Certificate2 certificate) : IDigitalSigner
+    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(20) };
+
+    private sealed class CmsSigner(X509Certificate2 certificate, string timestampServer, HttpClient? http) : IDigitalSigner
     {
         public string CertificateName => certificate.GetNameInfo(X509NameType.SimpleName, false);
 
         public Task<int> GetSignatureSizeAsync()
         {
             // Tamaño real de una firma de prueba (cadena incluida) con margen para el sello de tiempo.
-            var sample = Sign(new MemoryStream(new byte[] { 1, 2, 3 }));
-            return Task.FromResult(sample.Length + 4096);
+            var sample = Sign(new MemoryStream(new byte[] { 1, 2, 3 })).Encode();
+            return Task.FromResult(sample.Length + (timestampServer.Length > 0 ? 24576 : 4096));
         }
 
-        public Task<byte[]> GetSignatureAsync(Stream stream) => Task.FromResult(Sign(stream));
+        public async Task<byte[]> GetSignatureAsync(Stream stream)
+        {
+            var cms = Sign(stream);
+            if (timestampServer.Length > 0) await AddTimestampAsync(cms).ConfigureAwait(false);
+            return cms.Encode();
+        }
 
-        private byte[] Sign(Stream stream)
+        /// <summary>Pide a la autoridad un sello sobre la firma. Sólo se envía el resumen (hash), nunca el documento.</summary>
+        private async Task AddTimestampAsync(SignedCms cms)
+        {
+            var signer = cms.SignerInfos[0];
+            var request = Rfc3161TimestampRequest.CreateFromSignerInfo(signer, HashAlgorithmName.SHA256, requestSignerCertificates: true,
+                nonce: RandomNumberGenerator.GetBytes(8));
+            try
+            {
+                using var content = new ByteArrayContent(request.Encode());
+                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/timestamp-query");
+                using var response = await (http ?? SharedHttp).PostAsync(timestampServer, content).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                var reply = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                var token = request.ProcessResponse(reply, out _);
+                signer.AddUnsignedAttribute(new AsnEncodedData(TimestampOid, token.AsSignedCms().Encode()));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or CryptographicException or InvalidOperationException or UriFormatException)
+            {
+                throw new InvalidOperationException("El servidor de sello de tiempo no respondió correctamente. Compruebe la dirección y la conexión, o firme sin sello.\n\n" + ex.Message, ex);
+            }
+        }
+
+        private SignedCms Sign(Stream stream)
         {
             // El flujo de PDFsharp (RangedStream) no admite CopyTo: se lee a mano.
             using var ms = new MemoryStream();
@@ -132,8 +257,22 @@ public static class PdfSecurity
             };
             signer.SignedAttributes.Add(new Pkcs9SigningTime(DateTime.UtcNow));
             cms.ComputeSignature(signer, silent: false);
-            return cms.Encode();
+            return cms;
         }
+    }
+
+    private const string TimestampOid = "1.2.840.113549.1.9.16.2.14";
+
+    private static (DateTime At, string Authority)? ReadTimestamp(SignerInfo info)
+    {
+        foreach (var attribute in info.UnsignedAttributes)
+        {
+            if (attribute.Oid.Value != TimestampOid || attribute.Values.Count == 0) continue;
+            if (Rfc3161TimestampToken.TryDecode(attribute.Values[0].RawData, out var token, out _)
+                && token.VerifySignatureForSignerInfo(info, out var authority))
+                return (token.TokenInfo.Timestamp.LocalDateTime, authority?.GetNameInfo(X509NameType.SimpleName, false) ?? "");
+        }
+        return null;
     }
 
     /// <summary>Apariencia visible de la firma: nombre, fecha, motivo y lugar.</summary>
@@ -165,8 +304,10 @@ public static class PdfSecurity
         var text = Encoding.Latin1.GetString(bytes);
         foreach (Match m in Regex.Matches(text, @"/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]"))
         {
-            long a = long.Parse(m.Groups[1].Value), b = long.Parse(m.Groups[2].Value), c = long.Parse(m.Groups[3].Value), d = long.Parse(m.Groups[4].Value);
-            if (a != 0 || b <= 0 || c <= b || c + d > bytes.Length)
+            // Números absurdos (archivo dañado o manipulado): −1 los rechaza la comprobación siguiente.
+            long Number(int group) => long.TryParse(m.Groups[group].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n <= bytes.Length ? n : -1;
+            long a = Number(1), b = Number(2), c = Number(3), d = Number(4);
+            if (a != 0 || b <= 0 || c <= b || d < 0 || c + d > bytes.Length)
             {
                 result.Add(new PdfSignatureInfo("(desconocido)", null, false, false, false, "", "", "El rango de bytes de la firma no es válido."));
                 continue;
@@ -193,6 +334,7 @@ public static class PdfSecurity
             {
                 var cms = new SignedCms(new ContentInfo(signed), detached: true);
                 cms.Decode(der);
+                if (cms.SignerInfos.Count == 0) throw new CryptographicException("no contiene ningún firmante.");
                 var info = cms.SignerInfos[0];
                 var cert = info.Certificate;
                 var valid = true;
@@ -221,9 +363,13 @@ public static class PdfSecurity
                 foreach (var attr in info.SignedAttributes)
                     if (attr.Oid.Value == "1.2.840.113549.1.9.5" && attr.Values.Count > 0)
                         when = new Pkcs9SigningTime(attr.Values[0].RawData).SigningTime.ToLocalTime();
-                result.Add(new PdfSignatureInfo(cert?.GetNameInfo(X509NameType.SimpleName, false) ?? "(desconocido)", when, valid, whole, trusted, details, reason, error));
+                result.Add(new PdfSignatureInfo(cert?.GetNameInfo(X509NameType.SimpleName, false) ?? "(desconocido)", when, valid, whole, trusted, details, reason, error)
+                {
+                    TimestampedAt = ReadTimestamp(info) is { } stamp ? stamp.At : null,
+                    TimestampAuthority = ReadTimestamp(info)?.Authority ?? "",
+                });
             }
-            catch (CryptographicException ex)
+            catch (Exception ex) when (ex is CryptographicException or ArgumentException or InvalidOperationException or FormatException)
             {
                 result.Add(new PdfSignatureInfo("(desconocido)", null, false, whole, false, "", reason, "No se pudo leer la firma: " + ex.Message));
             }
