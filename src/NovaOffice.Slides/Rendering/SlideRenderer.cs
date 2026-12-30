@@ -71,23 +71,7 @@ public static class SlideRenderer
     public static ImageSource? Image(byte[] data)
     {
         if (data.Length == 0) return null;
-        return ImageCache.GetValue(data, d =>
-        {
-            try
-            {
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.StreamSource = new MemoryStream(d);
-                bmp.EndInit();
-                bmp.Freeze();
-                return new ImageHolder { Image = bmp };
-            }
-            catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidOperationException or ArgumentException or IOException)
-            {
-                return new ImageHolder();
-            }
-        }).Image;
+        return ImageCache.GetValue(data, d => new ImageHolder { Image = NovaOffice.UI.Imaging.ImageLoader.TryLoad(d) }).Image;
     }
 
     public static Brush BackgroundBrush(Slide slide, SlideTheme theme)

@@ -497,23 +497,7 @@ public sealed class SheetGrid : FrameworkElement
     }
 
     /// <summary>Imagen de los bytes de un archivo; null si Windows no la sabe dibujar.</summary>
-    internal static System.Windows.Media.Imaging.BitmapSource? LoadImage(byte[] bytes)
-    {
-        try
-        {
-            var image = new System.Windows.Media.Imaging.BitmapImage();
-            image.BeginInit();
-            image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-            image.StreamSource = new MemoryStream(bytes);
-            image.EndInit();
-            image.Freeze();
-            return image;
-        }
-        catch (Exception ex) when (ex is NotSupportedException or IOException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or OverflowException)
-        {
-            return null;
-        }
-    }
+    internal static System.Windows.Media.Imaging.BitmapSource? LoadImage(byte[] bytes) => NovaOffice.UI.Imaging.ImageLoader.TryLoad(bytes);
 
     private static bool IsEmpty(Worksheet sheet, CellRef c) => sheet.Get(c) is not { Value: not null } && sheet.MergeAt(c) is null;
 

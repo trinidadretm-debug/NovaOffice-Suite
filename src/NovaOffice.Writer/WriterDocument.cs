@@ -17,6 +17,9 @@ public sealed class WriterServices
     public required ProofingService Proofing { get; init; }
     public required Func<AppSettings> Settings { get; init; }
     public required Action<AppSettings> SaveSettings { get; init; }
+
+    /// <summary>Muestra en la suite un documento nuevo creado por NovaWriter (cartas combinadas).</summary>
+    public Action<IDocumentTab>? ShowDocument { get; init; }
 }
 
 /// <summary>Adapta la pila de deshacer del RichTextBox (ilimitada) al contrato del shell.</summary>

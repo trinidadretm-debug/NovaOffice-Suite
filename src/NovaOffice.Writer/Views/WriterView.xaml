@@ -27,6 +27,7 @@
         <KeyBinding Key="F7" Command="{Binding NextSpellingIssueCommand}"/>
         <KeyBinding Modifiers="Ctrl+Alt" Key="M" Command="{Binding NewCommentCommand}"/>
         <KeyBinding Modifiers="Ctrl+Alt" Key="F" Command="{Binding InsertFootnoteCommand}"/>
+        <KeyBinding Modifiers="Ctrl+Alt" Key="D" Command="{Binding InsertEndnoteCommand}"/>
         <KeyBinding Modifiers="Ctrl+Shift" Key="OemPeriod" Command="{Binding GrowFontCommand}"/>
         <KeyBinding Modifiers="Ctrl+Shift" Key="OemComma" Command="{Binding ShrinkFontCommand}"/>
         <KeyBinding Modifiers="Ctrl+Shift" Key="E" Command="{Binding ToggleTrackChangesCommand}"/>
@@ -353,6 +354,62 @@
                     </StackPanel>
                 </TabItem>
 
+                <!-- ─────────── Referencias ─────────── -->
+                <TabItem Header="Referencias">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Notas" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Content="Nota al&#x0a;pie" Command="{Binding InsertFootnoteCommand}" ToolTip="Insertar nota al pie (Ctrl+Alt+F)">
+                                    <Button.Tag><TextBlock Text="ab¹" FontSize="13"/></Button.Tag>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Content="Nota al&#x0a;final" Command="{Binding InsertEndnoteCommand}" ToolTip="Insertar nota al final del documento (Ctrl+Alt+D)">
+                                    <Button.Tag><TextBlock Text="abⁱ" FontSize="13"/></Button.Tag>
+                                </Button>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Citas y bibliografía (APA)" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE9B2;" Content="Insertar&#x0a;cita" Command="{Binding CitationCommand}" ToolTip="Citar una fuente en el texto"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8F1;" Content="Fuentes" Command="{Binding ManageSourcesCommand}" ToolTip="Añadir, cambiar o quitar libros, artículos y sitios web"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE82D;" Content="Bibliografía" Command="{Binding BibliographyCommand}" ToolTip="Insertar o actualizar la bibliografía al final del documento"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Tabla de contenido" Style="{StaticResource R.Group}">
+                            <Button Style="{StaticResource R.Large}" Tag="&#xE8FD;" Content="Insertar o&#x0a;actualizar" Command="{Binding TocCommand}"/>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ─────────── Correspondencia ─────────── -->
+                <TabItem Header="Correspondencia">
+                    <StackPanel Orientation="Horizontal">
+                        <HeaderedContentControl Header="Preparar" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE716;" Content="Elegir&#x0a;destinatarios" Command="{Binding MergeSourceCommand}" ToolTip="Un libro de Excel o un CSV con los títulos en la primera fila"/>
+                                <Button Style="{StaticResource R.Large}" Content="Insertar&#x0a;campo" Command="{Binding InsertMergeFieldCommand}" ToolTip="Nombre, dirección… de cada destinatario">
+                                    <Button.Tag><TextBlock Text="«»" FontSize="16" FontWeight="SemiBold"/></Button.Tag>
+                                </Button>
+                                <TextBlock Style="{StaticResource R.Label}" Text="{Binding MergeStatus}" VerticalAlignment="Center" Margin="8,0" MaxWidth="180" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Finalizar" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE7B3;" Content="Vista&#x0a;previa" Command="{Binding MergeCommand}" CommandParameter="preview"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8A5;" Content="Un solo&#x0a;documento" Command="{Binding MergeCommand}" CommandParameter="document" ToolTip="Abre un documento con todas las cartas, cada una en su página"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8F4;" Content="Un archivo&#x0a;por persona" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Word (.docx)…" Command="{Binding MergeCommand}" CommandParameter="files"/>
+                                            <MenuItem Header="PDF…" Command="{Binding MergeCommand}" CommandParameter="pdf"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE749;" Content="Imprimir" Command="{Binding MergeCommand}" CommandParameter="print"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+                </TabItem>
+
                 <!-- ─────────── Diseño ─────────── -->
                 <TabItem Header="Diseño">
                     <StackPanel Orientation="Horizontal">
@@ -646,7 +703,7 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <DockPanel Margin="0,1">
-                                                    <TextBlock Text="{Binding Number}" FontSize="9" Foreground="Black" VerticalAlignment="Top" Margin="0,2,4,0"/>
+                                                    <TextBlock Text="{Binding Label}" ToolTip="{Binding Kind}" FontSize="9" Foreground="Black" VerticalAlignment="Top" Margin="0,2,4,0"/>
                                                     <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="{StaticResource Writer.Icons}" FontSize="8" Padding="4" Background="Transparent"
                                                             BorderThickness="0" Foreground="Gray" Cursor="Hand" ToolTip="Eliminar nota"
                                                             Command="{Binding DataContext.DeleteFootnoteCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>

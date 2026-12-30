@@ -43,15 +43,18 @@ public static class PrintService
             }
         }
 
+        // El fondo de los campos de correspondencia sólo es una ayuda en pantalla.
+        foreach (var run in WriterDocumentModel.AllInlines(doc.Blocks).OfType<Run>().Where(r => r.Tag is MergeField)) run.Background = null;
+
         if (includeFootnotes && model.Footnotes.Count > 0)
         {
             // WPF no reparte notas por página: se agrupan al final, separadas por una línea.
             var separator = new Paragraph { BorderBrush = Brushes.Gray, BorderThickness = new Thickness(0, 0.75, 0, 0), Margin = new Thickness(0, 18, ps.ContentWidth * 0.6, 4), FontSize = 2 };
             doc.Blocks.Add(separator);
-            foreach (var f in model.Footnotes.OrderBy(f => f.Number))
+            foreach (var f in model.Footnotes.OrderBy(f => f.IsEndnote).ThenBy(f => f.Number))
             {
                 var p = new Paragraph { FontSize = Units.PtToDip(9), Margin = new Thickness(0, 0, 0, 2) };
-                p.Inlines.Add(new Run(f.Number.ToString(CultureInfo.InvariantCulture)) { BaselineAlignment = BaselineAlignment.Superscript, FontSize = Units.PtToDip(7) });
+                p.Inlines.Add(new Run(f.Label) { BaselineAlignment = BaselineAlignment.Superscript, FontSize = Units.PtToDip(7) });
                 p.Inlines.Add(new Run(" " + f.Text));
                 doc.Blocks.Add(p);
             }

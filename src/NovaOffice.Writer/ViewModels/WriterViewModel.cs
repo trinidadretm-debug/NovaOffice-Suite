@@ -533,6 +533,130 @@ public sealed partial class WriterViewModel : ObservableObject
         ShowFootnotesRequested?.Invoke(this, Editor.InsertFootnote());
     }
 
+    [RelayCommand]
+    private void InsertEndnote() => ShowFootnotesRequested?.Invoke(this, Editor.InsertFootnote(endnote: true));
+
+    [RelayCommand]
+    private void Citation()
+    {
+        if (Model.Sources.Count == 0)
+        {
+            if (ReferenceDialogs.EditSource(Owner, null, Model.Sources) is not { } first) return;
+            Editor.SetSources(new[] { first });
+            Editor.InsertCitation(first);
+            return;
+        }
+        if (ReferenceDialogs.PickSource(Owner, Model.Sources) is { } source) Editor.InsertCitation(source);
+    }
+
+    [RelayCommand]
+    private void ManageSources()
+    {
+        if (ReferenceDialogs.Sources(Owner, Model.Sources) is { } sources) Editor.SetSources(sources);
+    }
+
+    [RelayCommand] private void Bibliography() => Editor.InsertOrUpdateBibliography();
+
+    // ─────────────────────────────── Comandos: Correspondencia ───────────────────────────────
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MergeStatus))]
+    private IO.MergeData? _mergeData;
+
+    public string MergeStatus => MergeData is { } d ? $"{d.Name}: {d.Records.Count} destinatario(s)" : "Sin lista de destinatarios";
+
+    [RelayCommand]
+    private void MergeSource()
+    {
+        var dialog = new OpenFileDialog { Filter = "Lista de destinatarios (*.xlsx;*.csv)|*.xlsx;*.csv", Title = "Elegir la lista de destinatarios" };
+        if (dialog.ShowDialog(Owner) != true) return;
+        try
+        {
+            MergeData = IO.MergeData.Load(dialog.FileName);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            Dialogs.Error(Owner, "No se pudo leer la lista.\n\n" + ex.Message);
+        }
+    }
+
+    private bool RequireMergeData()
+    {
+        if (MergeData is null) MergeSource();
+        return MergeData is not null;
+    }
+
+    [RelayCommand]
+    private void InsertMergeField()
+    {
+        if (RequireMergeData() && ReferenceDialogs.PickField(Owner, MergeData!.Fields) is { } name) Editor.InsertMergeField(name);
+    }
+
+    /// <summary>Comprueba que el documento se puede combinar con la lista elegida.</summary>
+    private bool ReadyToMerge()
+    {
+        if (!RequireMergeData()) return false;
+        if (!WriterDocumentModel.AllInlines(Model.Document.Blocks).OfType<Run>().Any(r => r.Tag is MergeField))
+        {
+            Dialogs.Info(Owner, "El documento no tiene campos. Use «Insertar campo» donde deba aparecer el nombre, la dirección…");
+            return false;
+        }
+        var missing = IO.MailMerge.MissingFields(Model, MergeData!);
+        return missing.Count == 0 || Dialogs.Confirm(Owner, $"La lista no tiene estas columnas y quedarán en blanco: {string.Join(", ", missing)}.\n\n¿Continuar?");
+    }
+
+    [RelayCommand]
+    private void Merge(string mode)
+    {
+        if (!ReadyToMerge()) return;
+        var records = MergeData!.Records;
+        var name = Path.GetFileNameWithoutExtension(_document.DisplayName);
+        try
+        {
+            switch (mode)
+            {
+                case "preview":
+                    new PrintPreviewWindow(IO.DocxReader.Read(IO.MailMerge.Combine(Model, records.Take(20).ToList())), name + " (vista previa)") { Owner = Owner }.Show();
+                    break;
+                case "print":
+                    PrintService.Print(IO.DocxReader.Read(IO.MailMerge.Combine(Model, records)), name, Owner);
+                    break;
+                case "document":
+                    var combined = new WriterDocument(IO.DocxReader.Read(IO.MailMerge.Combine(Model, records)), null, _document.Services, startDirty: true, displayName: name + " (combinado)");
+                    _document.Services.ShowDocument?.Invoke(combined);
+                    break;
+                default:
+                    var dialog = new OpenFolderDialog { Title = "Carpeta para guardar un archivo por destinatario" };
+                    if (dialog.ShowDialog(Owner) != true) return;
+                    var saved = SaveMerged(dialog.FolderName, records, mode == "pdf");
+                    Dialogs.Info(Owner, $"Se guardaron {saved} archivos en {dialog.FolderName}.");
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+        {
+            Dialogs.Error(Owner, "No se pudo combinar la correspondencia.\n\n" + ex.Message);
+        }
+    }
+
+    private int SaveMerged(string folder, IReadOnlyList<IReadOnlyDictionary<string, string>> records, bool pdf)
+    {
+        var digits = records.Count.ToString(CultureInfo.InvariantCulture).Length;
+        for (var i = 0; i < records.Count; i++)
+        {
+            var label = string.Concat((records[i].Values.FirstOrDefault(v => v.Trim().Length > 0) ?? "").Where(c => !Path.GetInvalidFileNameChars().Contains(c))).Trim();
+            if (label.Length > 60) label = label[..60];
+            var baseName = (i + 1).ToString("D" + digits, CultureInfo.InvariantCulture) + (label.Length > 0 ? " - " + label.TrimEnd('.', ' ') : "");
+            var path = Path.Combine(folder, baseName + (pdf ? ".pdf" : ".docx"));
+            // Nunca se pisa un archivo que ya estuviera en la carpeta.
+            for (var n = 2; File.Exists(path); n++) path = Path.Combine(folder, $"{baseName} ({n})" + (pdf ? ".pdf" : ".docx"));
+            var bytes = IO.MailMerge.Single(Model, records[i]);
+            if (pdf) bytes = WriterPdfExport.Export(IO.DocxReader.Read(bytes), new NovaOffice.Core.Modules.PdfExportOptions(), baseName);
+            NovaOffice.Core.Storage.AtomicFileWriter.WriteAllBytesAsync(path, bytes).GetAwaiter().GetResult();
+        }
+        return records.Count;
+    }
+
     public event EventHandler<Footnote>? ShowFootnotesRequested;
 
     [RelayCommand]

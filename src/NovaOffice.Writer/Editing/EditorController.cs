@@ -33,6 +33,15 @@ public sealed partial class EditorController
         TrackChanges = new TrackChangesController(rtb, model, author);
         Comments = new CommentsController(rtb, model, author);
         rtb.PreviewMouseLeftButtonDown += OnPreviewMouseLeftButtonDown;
+        rtb.PreviewTextInput += (_, e) =>
+        {
+            if (!TrackChanges.Enabled && !e.Handled && e.Text.Length > 0 && !char.IsControl(e.Text[0]) && FootnoteController.TypeBesideMarker(rtb, e.Text)) e.Handled = true;
+        };
+        rtb.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Space || e.Handled || TrackChanges.Enabled || (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0) return;
+            if (FootnoteController.TypeBesideMarker(rtb, " ")) e.Handled = true;
+        };
     }
 
     public RichTextBox Rtb { get; }
@@ -441,11 +450,73 @@ public sealed partial class EditorController
         }
     }
 
-    public Footnote InsertFootnote()
+    public Footnote InsertFootnote(bool endnote = false)
     {
-        var footnote = FootnoteController.Insert(Rtb, Model);
+        var footnote = FootnoteController.Insert(Rtb, Model, endnote);
         Rtb.Focus();
         return footnote;
+    }
+
+    // ─────────────────────────────── Citas, bibliografía y correspondencia ───────────────────────────────
+
+    public void InsertMergeField(string name)
+    {
+        var field = new MergeField(name);
+        FootnoteController.InsertRun(Rtb, Model, new Run(field.Display) { Tag = field, Background = new SolidColorBrush(Color.FromRgb(0xE3, 0xEC, 0xF8)) });
+        Rtb.Focus();
+    }
+
+    public void InsertCitation(BibliographySource source)
+    {
+        FootnoteController.InsertRun(Rtb, Model, new Run(source.Citation) { Tag = new CitationReference(source.Key) });
+        Rtb.Focus();
+    }
+
+    /// <summary>Cambia las fuentes y pone al día las citas y la bibliografía que ya hay en el documento.</summary>
+    public void SetSources(IReadOnlyList<BibliographySource> sources)
+    {
+        Model.Sources.Clear();
+        Model.Sources.AddRange(sources);
+        Edit(() =>
+        {
+            foreach (var run in WriterDocumentModel.AllInlines(Model.Document.Blocks).OfType<Run>().Where(r => r.Tag is CitationReference).ToList())
+                if (sources.FirstOrDefault(s => s.Key == ((CitationReference)run.Tag).SourceKey) is { } source && run.Text != source.Citation) run.Text = source.Citation;
+            if (FindBibliography() is { } section) FillBibliography(section);
+        });
+        RaisePropertiesChanged();
+    }
+
+    /// <summary>Inserta la bibliografía al final del documento, o la actualiza si ya existe.</summary>
+    public void InsertOrUpdateBibliography() => Edit(() =>
+    {
+        if (FindBibliography() is not { } section)
+        {
+            section = new Section();
+            WriterProps.SetIsBibliography(section, true);
+            Model.Document.Blocks.Add(section);
+        }
+        FillBibliography(section);
+        section.BringIntoView();
+    });
+
+    private Section? FindBibliography() => Model.Document.Blocks.OfType<Section>().FirstOrDefault(WriterProps.GetIsBibliography);
+
+    private void FillBibliography(Section section)
+    {
+        section.Blocks.Clear();
+        section.Blocks.Add(Model.NewParagraph(StyleSet.Heading1Id, "Bibliografía"));
+        foreach (var source in Model.Sources.OrderBy(s => s.People.Count > 0 ? s.People[0].Last : s.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(s => s.Year))
+        {
+            var (before, title, after) = source.Entry;
+            var p = Model.NewParagraph(StyleSet.NormalId);
+            p.Margin = new Thickness(Units.CmToDip(1.27), 0, 0, Units.PtToDip(6));
+            p.TextIndent = -Units.CmToDip(1.27);
+            if (before.Length > 0) p.Inlines.Add(new Run(before));
+            p.Inlines.Add(new Run(title) { FontStyle = FontStyles.Italic });
+            p.Inlines.Add(new Run(after));
+            section.Blocks.Add(p);
+        }
+        if (Model.Sources.Count == 0) section.Blocks.Add(Model.NewParagraph(StyleSet.NormalId, "Aún no hay fuentes. Añádalas en Referencias › Fuentes."));
     }
 
     public void InsertDateTime(bool withTime) =>
@@ -523,8 +594,13 @@ public sealed partial class EditorController
         Edit(() =>
         {
             var group = (TableRowGroup)row.Parent;
-            var newRow = NewRow(row.Cells.Sum(c => c.ColumnSpan));
-            group.Rows.Insert(group.Rows.IndexOf(row) + (below ? 1 : 0), newRow);
+            var grid = new TableGrid(group);
+            var index = group.Rows.IndexOf(row) + (below ? 1 : 0);
+            // Las celdas combinadas que cruzan el punto de inserción se alargan; en el resto se crea una celda.
+            var crossing = grid.Slots.Where(s => s.Row < index && s.Row + s.Rows > index).ToList();
+            foreach (var slot in crossing) slot.Cell.RowSpan = slot.Rows + 1;
+            var columns = Math.Max(grid.ColumnCount, table.Columns.Count);
+            group.Rows.Insert(index, NewRow(Math.Max(0, columns - crossing.Sum(s => s.Columns))));
         });
         return true;
     }
@@ -534,9 +610,16 @@ public sealed partial class EditorController
         if (CurrentCell() is not var (table, row, cell)) return false;
         Edit(() =>
         {
-            var index = row.Cells.IndexOf(cell) + (right ? 1 : 0);
-            foreach (var r in table.RowGroups.SelectMany(g => g.Rows))
-                r.Cells.Insert(Math.Min(index, r.Cells.Count), NewCell());
+            var here = new TableGrid((TableRowGroup)row.Parent).Of(cell);
+            var index = here.Column + (right ? here.Columns : 0);
+            foreach (var group in table.RowGroups)
+            {
+                var grid = new TableGrid(group);
+                foreach (var slot in grid.Slots.Where(s => s.Column < index && s.Column + s.Columns > index)) slot.Cell.ColumnSpan = slot.Columns + 1;
+                for (var r = 0; r < group.Rows.Count; r++)
+                    if (!grid.Slots.Any(s => r >= s.Row && r < s.Row + s.Rows && s.Column < index && s.Column + s.Columns > index))
+                        group.Rows[r].Cells.Insert(grid.InsertIndex(r, index), NewCell());
+            }
             table.Columns.Insert(Math.Min(index, table.Columns.Count), new TableColumn { Width = new GridLength(Model.PageSetup.ContentWidth / (table.Columns.Count + 1)) });
             RebalanceColumns(table);
         });
@@ -549,6 +632,17 @@ public sealed partial class EditorController
         Edit(() =>
         {
             var group = (TableRowGroup)row.Parent;
+            var grid = new TableGrid(group);
+            var index = group.Rows.IndexOf(row);
+            foreach (var slot in grid.Slots.Where(s => s.Rows > 1 && s.Row <= index && s.Row + s.Rows > index).ToList())
+            {
+                slot.Cell.RowSpan = slot.Rows - 1;
+                if (slot.Row != index || index + 1 >= group.Rows.Count) continue;
+                // La celda combinada empezaba aquí: baja a la fila siguiente con su contenido.
+                var next = grid.InsertIndex(index + 1, slot.Column);
+                row.Cells.Remove(slot.Cell);
+                group.Rows[index + 1].Cells.Insert(Math.Min(next, group.Rows[index + 1].Cells.Count), slot.Cell);
+            }
             group.Rows.Remove(row);
             if (table.RowGroups.Sum(g => g.Rows.Count) == 0) RemoveBlock(table);
         });
@@ -560,9 +654,11 @@ public sealed partial class EditorController
         if (CurrentCell() is not var (table, row, cell)) return false;
         Edit(() =>
         {
-            var index = row.Cells.IndexOf(cell);
-            foreach (var r in table.RowGroups.SelectMany(g => g.Rows))
-                if (index < r.Cells.Count) r.Cells.RemoveAt(index);
+            var index = new TableGrid((TableRowGroup)row.Parent).Of(cell).Column;
+            foreach (var group in table.RowGroups)
+                foreach (var slot in new TableGrid(group).Slots.Where(s => s.Column <= index && s.Column + s.Columns > index).ToList())
+                    if (slot.Columns > 1) slot.Cell.ColumnSpan = slot.Columns - 1;
+                    else ((TableRow)slot.Cell.Parent).Cells.Remove(slot.Cell);
             if (index < table.Columns.Count) table.Columns.RemoveAt(index);
             if (table.Columns.Count == 0 || table.RowGroups.SelectMany(g => g.Rows).All(r => r.Cells.Count == 0)) RemoveBlock(table);
             else RebalanceColumns(table);

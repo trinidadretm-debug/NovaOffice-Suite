@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\NovaOffice.Calc.Engine\NovaOffice.Calc.Engine.csproj" />
     <ProjectReference Include="..\NovaOffice.Core\NovaOffice.Core.csproj" />
     <ProjectReference Include="..\NovaOffice.Pdf.Engine\NovaOffice.Pdf.Engine.csproj" />
     <ProjectReference Include="..\NovaOffice.Proofing\NovaOffice.Proofing.csproj" />

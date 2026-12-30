@@ -47,7 +47,8 @@ public static partial class DocxWriter
 
             ctx.WriteNumbering();
             WriteComments(main, ctx);
-            WriteFootnotes(main, model);
+            WriteFootnotes(main, model, ctx);
+            BibliographyPart.Write(main, model.Sources);
             body.Append(SectionProperties(main, model));
 
             doc.PackageProperties.Title = model.Title;
@@ -81,6 +82,9 @@ public static partial class DocxWriter
                 break;
             case Section s when WriterProps.GetIsToc(s):
                 parent.Append(WriteToc(s, ctx));
+                break;
+            case Section s when WriterProps.GetIsBibliography(s) && parent is W.Body:
+                parent.Append(WriteBibliography(s, ctx));
                 break;
             case Section s:
                 foreach (var child in s.Blocks) WriteBlock(child, parent, ctx, list, level);
@@ -150,8 +154,8 @@ public static partial class DocxWriter
 
     private static W.Table WriteTable(Table table, Context ctx)
     {
-        var columnCount = Math.Max(table.Columns.Count,
-            table.RowGroups.SelectMany(g => g.Rows).Select(r => r.Cells.Sum(c => Math.Max(1, c.ColumnSpan))).DefaultIfEmpty(1).Max());
+        var grids = table.RowGroups.Select(g => (Group: g, Grid: new TableGrid(g))).ToList();
+        var columnCount = Math.Max(1, Math.Max(table.Columns.Count, grids.Select(g => g.Grid.ColumnCount).DefaultIfEmpty(1).Max()));
         var totalWidth = ctx.Model.PageSetup.ContentWidth;
         var widths = Enumerable.Range(0, columnCount).Select(i =>
         {
@@ -175,26 +179,28 @@ public static partial class DocxWriter
         foreach (var w in widths) grid.Append(new W.GridColumn { Width = Units.DipToTwips(w).ToString(CultureInfo.InvariantCulture) });
         tbl.Append(grid);
 
-        foreach (var row in table.RowGroups.SelectMany(g => g.Rows))
+        foreach (var (group, cells) in grids)
+        for (var rowIndex = 0; rowIndex < group.Rows.Count; rowIndex++)
         {
             var tr = new W.TableRow();
-            var column = 0;
-            foreach (var cell in row.Cells)
+            foreach (var slot in cells.Slots.Where(s => s.Row <= rowIndex && s.Row + s.Rows > rowIndex).OrderBy(s => s.Column))
             {
-                var span = Math.Max(1, cell.ColumnSpan);
-                var width = widths.Skip(column).Take(span).Sum();
-                column += span;
+                var cell = slot.Cell;
+                var span = slot.Columns;
+                var width = widths.Skip(slot.Column).Take(span).Sum();
                 var tcPr = new W.TableCellProperties(new W.TableCellWidth
                 {
                     Type = W.TableWidthUnitValues.Dxa,
                     Width = Units.DipToTwips(width).ToString(CultureInfo.InvariantCulture),
                 });
                 if (span > 1) tcPr.Append(new W.GridSpan { Val = span });
+                if (slot.Rows > 1) tcPr.Append(new W.VerticalMerge { Val = slot.Row == rowIndex ? W.MergedCellValues.Restart : W.MergedCellValues.Continue });
                 if (cell.Background is SolidColorBrush bg && bg.Color.A > 0 && bg.Color != Colors.White)
                     tcPr.Append(new W.Shading { Val = W.ShadingPatternValues.Clear, Fill = Hex(bg.Color), Color = "auto" });
 
                 var tc = new W.TableCell(tcPr);
-                foreach (var block in cell.Blocks) WriteBlock(block, tc, ctx, null, 0);
+                if (slot.Row == rowIndex)
+                    foreach (var block in cell.Blocks) WriteBlock(block, tc, ctx, null, 0);
                 if (!tc.Elements<W.Paragraph>().Any()) tc.Append(new W.Paragraph());
                 // Una tabla anidada no puede ser el último elemento de la celda.
                 if (tc.LastChild is W.Table) tc.Append(new W.Paragraph());
@@ -203,6 +209,28 @@ public static partial class DocxWriter
             if (tr.Elements<W.TableCell>().Any()) tbl.Append(tr);
         }
         return tbl;
+    }
+
+    /// <summary>Bibliografía dentro de su control de contenido y con el campo de Word, para que Word pueda actualizarla.</summary>
+    private static W.SdtBlock WriteBibliography(Section section, Context ctx)
+    {
+        var content = new W.SdtContentBlock();
+        foreach (var block in section.Blocks) WriteBlock(block, content, ctx, null, 0);
+        var paragraphs = content.Elements<W.Paragraph>().ToList();
+        var first = paragraphs.Skip(1).FirstOrDefault() ?? paragraphs.FirstOrDefault();
+        if (first is null) content.Append(first = new W.Paragraph());
+        var last = content.Elements<W.Paragraph>().Last();
+        var start = new[]
+        {
+            new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.Begin }),
+            new W.Run(new W.FieldCode(" BIBLIOGRAPHY ") { Space = SpaceProcessingModeValues.Preserve }),
+            new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.Separate }),
+        };
+        var at = first.ParagraphProperties is null ? 0 : 1;
+        for (var i = 0; i < start.Length; i++) first.InsertAt(start[i], at + i);
+        last.Append(new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.End }));
+        return new W.SdtBlock(new W.SdtProperties(new W.SdtId { Val = 2 },
+            new W.SdtContentDocPartObject(new W.DocPartGallery { Val = "Bibliographies" }, new W.DocPartUnique())), content);
     }
 
     private static W.SdtBlock WriteToc(Section toc, Context ctx)
@@ -247,10 +275,25 @@ public static partial class DocxWriter
     {
         switch (inline)
         {
-            case Run { Tag: FootnoteReference fn }:
+            case Run { Tag: FootnoteReference fn } mark:
+                var note = ctx.Model.Footnotes.FirstOrDefault(f => f.Id == fn.Id);
+                if (note is null) break;
                 parent.Append(new W.Run(
                     new W.RunProperties(new W.VerticalTextAlignment { Val = W.VerticalPositionValues.Superscript }),
-                    new W.FootnoteReference { Id = fn.Id }));
+                    note.IsEndnote ? new W.EndnoteReference { Id = ctx.NoteId(note) } : new W.FootnoteReference { Id = ctx.NoteId(note) }));
+                if (mark.Text.Length > note.Label.Length && mark.Text.StartsWith(note.Label, StringComparison.Ordinal))
+                    parent.Append(TextRun(mark.Text[note.Label.Length..], null)); // escrito pegado a la marca
+                foreach (var (_, action) in ctx.BoundariesIn(mark)) action?.Invoke(parent);
+                break;
+            case Run { Tag: MergeField or CitationReference } fieldRun:
+                var display = (fieldRun.Tag as MergeField)?.Display;
+                var extra = display is not null && fieldRun.Text.Length > display.Length && fieldRun.Text.StartsWith(display, StringComparison.Ordinal) ? fieldRun.Text[display.Length..] : "";
+                var result = RunProperties(fieldRun, style);
+                if (display is not null) result.RemoveAllChildren<W.Shading>(); // el fondo sólo es una ayuda en pantalla
+                parent.Append(new W.SimpleField(TextRun(extra.Length > 0 ? display! : fieldRun.Text, result))
+                    { Instruction = (fieldRun.Tag as MergeField)?.Instruction ?? ((CitationReference)fieldRun.Tag).Instruction });
+                if (extra.Length > 0) parent.Append(TextRun(extra, null));
+                foreach (var (_, action) in ctx.BoundariesIn(fieldRun)) action?.Invoke(parent);
                 break;
             case Run run:
                 WriteRun(run, parent, ctx, style);
@@ -441,6 +484,10 @@ public static partial class DocxWriter
             "image/jpeg" => ImagePartType.Jpeg,
             "image/gif" => ImagePartType.Gif,
             "image/bmp" => ImagePartType.Bmp,
+            "image/x-emf" or "image/emf" => ImagePartType.Emf,
+            "image/x-wmf" or "image/wmf" => ImagePartType.Wmf,
+            "image/tiff" => ImagePartType.Tiff,
+            "image/svg+xml" => ImagePartType.Svg,
             _ => ImagePartType.Png,
         };
         var part = ctx.Main.AddImagePart(partType);
@@ -556,25 +603,32 @@ public static partial class DocxWriter
         part.Comments = comments;
     }
 
-    private static void WriteFootnotes(MainDocumentPart main, WriterDocumentModel model)
+    private static void WriteFootnotes(MainDocumentPart main, WriterDocumentModel model, Context ctx)
     {
         if (model.Footnotes.Count == 0) return;
-        var part = main.AddNewPart<FootnotesPart>();
-        var footnotes = new W.Footnotes(
-            new W.Footnote(new W.Paragraph(new W.Run(new W.SeparatorMark()))) { Type = W.FootnoteEndnoteValues.Separator, Id = -1 },
-            new W.Footnote(new W.Paragraph(new W.Run(new W.ContinuationSeparatorMark()))) { Type = W.FootnoteEndnoteValues.ContinuationSeparator, Id = 0 });
-        foreach (var f in model.Footnotes)
+        W.Paragraph Body(Footnote f, OpenXmlElement mark) => new(
+            new W.Run(new W.RunProperties(new W.VerticalTextAlignment { Val = W.VerticalPositionValues.Superscript }), mark),
+            TextRun(" " + f.Text, new W.RunProperties(new W.FontSize { Val = "20" })));
+        var settings = new W.Settings();
+        if (model.Footnotes.Any(f => !f.IsEndnote))
         {
-            var para = new W.Paragraph(
-                new W.Run(new W.RunProperties(new W.VerticalTextAlignment { Val = W.VerticalPositionValues.Superscript }), new W.FootnoteReferenceMark()),
-                TextRun(" " + f.Text, new W.RunProperties(new W.FontSize { Val = "20" })));
-            footnotes.Append(new W.Footnote(para) { Id = f.Id });
+            var footnotes = new W.Footnotes(
+                new W.Footnote(new W.Paragraph(new W.Run(new W.SeparatorMark()))) { Type = W.FootnoteEndnoteValues.Separator, Id = -1 },
+                new W.Footnote(new W.Paragraph(new W.Run(new W.ContinuationSeparatorMark()))) { Type = W.FootnoteEndnoteValues.ContinuationSeparator, Id = 0 });
+            foreach (var f in model.Footnotes.Where(f => !f.IsEndnote)) footnotes.Append(new W.Footnote(Body(f, new W.FootnoteReferenceMark())) { Id = ctx.NoteId(f) });
+            main.AddNewPart<FootnotesPart>().Footnotes = footnotes;
+            settings.Append(new W.FootnoteDocumentWideProperties(new W.FootnoteSpecialReference { Id = -1 }, new W.FootnoteSpecialReference { Id = 0 }));
         }
-        part.Footnotes = footnotes;
-
-        var settings = main.AddNewPart<DocumentSettingsPart>();
-        settings.Settings = new W.Settings(new W.FootnoteDocumentWideProperties(
-            new W.FootnoteSpecialReference { Id = -1 }, new W.FootnoteSpecialReference { Id = 0 }));
+        if (model.Footnotes.Any(f => f.IsEndnote))
+        {
+            var endnotes = new W.Endnotes(
+                new W.Endnote(new W.Paragraph(new W.Run(new W.SeparatorMark()))) { Type = W.FootnoteEndnoteValues.Separator, Id = -1 },
+                new W.Endnote(new W.Paragraph(new W.Run(new W.ContinuationSeparatorMark()))) { Type = W.FootnoteEndnoteValues.ContinuationSeparator, Id = 0 });
+            foreach (var f in model.Footnotes.Where(f => f.IsEndnote)) endnotes.Append(new W.Endnote(Body(f, new W.EndnoteReferenceMark())) { Id = ctx.NoteId(f) });
+            main.AddNewPart<EndnotesPart>().Endnotes = endnotes;
+            settings.Append(new W.EndnoteDocumentWideProperties(new W.EndnoteSpecialReference { Id = -1 }, new W.EndnoteSpecialReference { Id = 0 }));
+        }
+        main.AddNewPart<DocumentSettingsPart>().Settings = settings;
     }
 
     private static W.SectionProperties SectionProperties(MainDocumentPart main, WriterDocumentModel model)
@@ -681,6 +735,9 @@ public static partial class DocxWriter
         public WriterDocumentModel Model { get; }
 
         public uint NextDrawingId() => ++_drawingId;
+
+        /// <summary>Número de la nota en el archivo: 1, 2, 3… por separado para las notas al pie y al final.</summary>
+        public int NoteId(Footnote note) => Model.Footnotes.Where(f => f.IsEndnote == note.IsEndnote).TakeWhile(f => f != note).Count() + 1;
         public string NextRevisionId() => (++_revisionId).ToString(CultureInfo.InvariantCulture);
 
         public ListInfo CreateList(List list)

@@ -29,6 +29,10 @@ public sealed class DocxReader
     private readonly Dictionary<string, (string Author, DateTime Date, string Text)> _comments = new();
     private readonly Dictionary<string, TextPointer> _commentStarts = new();
     private readonly Dictionary<long, string> _footnoteTexts = new();
+    private readonly Dictionary<long, string> _endnoteTexts = new();
+    private readonly StringBuilder _fieldCode = new();
+    private object? _fieldTag;
+    private Run? _fieldRun;
     private MainDocumentPart _main = null!;
     private bool _pendingPageBreak;
     private bool _inFieldCode;
@@ -68,6 +72,7 @@ public sealed class DocxReader
         ReadNumbering();
         ReadComments();
         ReadFootnotes();
+        _model.Sources.AddRange(BibliographyPart.Read(_main));
         _model.ApplyDocumentDefaults();
         _model.Title = doc.PackageProperties.Title ?? "";
         _model.Author = doc.PackageProperties.Creator ?? "";
@@ -166,14 +171,21 @@ public sealed class DocxReader
 
     private void ReadFootnotes()
     {
-        var footnotes = _main.FootnotesPart?.Footnotes;
-        if (footnotes is null) return;
-        foreach (var f in footnotes.Elements<W.Footnote>())
-        {
-            if (f.Id?.Value is not { } id || id <= 0) continue;
-            var text = string.Join("\n", f.Elements<W.Paragraph>().Select(p => string.Concat(p.Descendants<W.Text>().Select(t => t.Text)))).Trim();
-            _footnoteTexts[id] = text;
-        }
+        static string TextOf(OpenXmlElement note) =>
+            string.Join("\n", note.Elements<W.Paragraph>().Select(p => string.Concat(p.Descendants<W.Text>().Select(t => t.Text)))).Trim();
+        foreach (var f in _main.FootnotesPart?.Footnotes?.Elements<W.Footnote>() ?? Enumerable.Empty<W.Footnote>())
+            if (f.Id?.Value is { } id && id > 0) _footnoteTexts[id] = TextOf(f);
+        foreach (var e in _main.EndnotesPart?.Endnotes?.Elements<W.Endnote>() ?? Enumerable.Empty<W.Endnote>())
+            if (e.Id?.Value is { } id && id > 0) _endnoteTexts[id] = TextOf(e);
+    }
+
+    private void AddNote(InlineCollection target, string text, bool endnote)
+    {
+        // Identificador propio: en Word las notas al pie y al final se numeran por separado y podrían coincidir.
+        var id = _model.NextFootnoteId();
+        var marker = FootnoteController.CreateMarker(id, "0");
+        target.Add(marker);
+        _model.Footnotes.Add(new Footnote(id, text, marker, endnote));
     }
 
     // ─────────────────────────────── Cuerpo ───────────────────────────────
@@ -195,6 +207,16 @@ public sealed class DocxReader
                 {
                     EndList();
                     ReadToc(sdt, target);
+                }
+                else if (gallery is not null && gallery.Contains("Bibliograph", StringComparison.OrdinalIgnoreCase) && sdt.SdtContentBlock is { } entries && sdt.Parent is W.Body)
+                {
+                    EndList();
+                    var section = new Section();
+                    WriterProps.SetIsBibliography(section, true);
+                    target.Add(section);
+                    foreach (var child in entries.ChildElements) ReadBodyElement(child, section.Blocks);
+                    EndList();
+                    if (section.Blocks.Count == 0) target.Remove(section);
                 }
                 else if (sdt.SdtContentBlock is { } content)
                 {
@@ -322,17 +344,32 @@ public sealed class DocxReader
         foreach (var w in gridWidths) table.Columns.Add(new TableColumn { Width = new GridLength(w) });
 
         var group = new TableRowGroup();
+        var merged = new Dictionary<int, TableCell>(); // columna → celda combinada que sigue abierta
         table.RowGroups.Add(group);
         foreach (var tr in source.Elements<W.TableRow>())
         {
             var row = new TableRow();
             group.Rows.Add(row);
+            var column = (int)(tr.TableRowProperties?.GetFirstChild<W.GridBefore>()?.Val?.Value ?? 0);
             foreach (var tc in tr.Elements<W.TableCell>())
             {
                 var span = tc.TableCellProperties?.GridSpan?.Val?.Value ?? 1;
+                var at = column;
+                column += Math.Max(1, span);
+                if (tc.TableCellProperties?.VerticalMerge is { } merge && merge.Val?.Value != W.MergedCellValues.Restart)
+                {
+                    // Continuación de una celda combinada hacia abajo: en WPF es la misma celda, más alta.
+                    if (merged.TryGetValue(at, out var top))
+                    {
+                        top.RowSpan++;
+                        continue;
+                    }
+                }
+                else merged.Remove(at);
                 var cell = new TableCell { ColumnSpan = Math.Max(1, span), BorderBrush = Brushes.DarkGray, BorderThickness = new Thickness(0.5), Padding = new Thickness(5, 3, 5, 3) };
                 if (tc.TableCellProperties?.Shading?.Fill?.Value is { } fill && fill != "auto" && TryColor(fill, out var bg))
                     cell.Background = new SolidColorBrush(bg);
+                if (tc.TableCellProperties?.VerticalMerge is not null) merged[at] = cell;
                 row.Cells.Add(cell);
                 foreach (var child in tc.ChildElements) ReadBodyElement(child, cell.Blocks);
                 EndList();
@@ -394,7 +431,10 @@ public sealed class DocxReader
                 foreach (var child in del.ChildElements) ReadInlineElement(child, target, container, delChange);
                 break;
             case W.SimpleField field:
+                _fieldTag = FieldCode.Parse(field.Instruction?.Value ?? "");
+                _fieldRun = null;
                 foreach (var child in field.ChildElements) ReadInlineElement(child, target, container, change);
+                _fieldTag = null;
                 break;
             case W.SdtRun sdt when sdt.SdtContentRun is { } content:
                 foreach (var child in content.ChildElements) ReadInlineElement(child, target, container, change);
@@ -424,10 +464,23 @@ public sealed class DocxReader
         void Flush()
         {
             if (text.Length == 0) return;
+            if (_fieldTag is not null && _fieldRun is not null)
+            {
+                // Word parte a veces el resultado de un campo en varios trozos: sigue siendo un solo campo.
+                _fieldRun.Text += text.ToString();
+                text.Clear();
+                return;
+            }
             var run = new Run(text.ToString());
             target.Add(run);
             ApplyRunProperties(run, rpr);
-            if (change is not null) TrackChangesController.MarkRun(run, change);
+            if (_fieldTag is not null)
+            {
+                run.Tag = _fieldTag;
+                _fieldRun = run;
+                if (_fieldTag is MergeField) run.Background = new SolidColorBrush(Color.FromRgb(0xE3, 0xEC, 0xF8));
+            }
+            else if (change is not null) TrackChangesController.MarkRun(run, change);
             text.Clear();
         }
 
@@ -436,10 +489,26 @@ public sealed class DocxReader
             switch (child)
             {
                 case W.FieldChar fc:
-                    if (fc.FieldCharType?.Value == W.FieldCharValues.Begin) _inFieldCode = true;
-                    else if (fc.FieldCharType?.Value == W.FieldCharValues.Separate || fc.FieldCharType?.Value == W.FieldCharValues.End) _inFieldCode = false;
+                    Flush();
+                    if (fc.FieldCharType?.Value == W.FieldCharValues.Begin)
+                    {
+                        _inFieldCode = true;
+                        _fieldCode.Clear();
+                    }
+                    else if (fc.FieldCharType?.Value == W.FieldCharValues.Separate)
+                    {
+                        _inFieldCode = false;
+                        _fieldTag = FieldCode.Parse(_fieldCode.ToString());
+                        _fieldRun = null;
+                    }
+                    else if (fc.FieldCharType?.Value == W.FieldCharValues.End)
+                    {
+                        _inFieldCode = false;
+                        _fieldTag = null;
+                    }
                     break;
-                case W.FieldCode:
+                case W.FieldCode code:
+                    if (_inFieldCode) _fieldCode.Append(code.Text);
                     break;
                 case W.Text t when !_inFieldCode:
                     text.Append(t.Text);
@@ -469,11 +538,21 @@ public sealed class DocxReader
                     Flush();
                     if (ReadDrawing(drawing) is { } ui) target.Add(ui);
                     break;
+                case AlternateContent alternate when alternate.GetFirstChild<AlternateContentChoice>()?.GetFirstChild<W.Drawing>() is { } modern && modern.Descendants<A.Blip>().Any():
+                    Flush();
+                    if (ReadDrawing(modern) is { } picture) target.Add(picture);
+                    break;
+                case W.Picture or W.EmbeddedObject:
+                    Flush();
+                    if (ReadVmlImage(child) is { } old) target.Add(old);
+                    break;
                 case W.FootnoteReference fref when fref.Id?.Value is { } fid:
                     Flush();
-                    var marker = FootnoteController.CreateMarker((int)fid, "0");
-                    target.Add(marker);
-                    _model.Footnotes.Add(new Footnote((int)fid, _footnoteTexts.GetValueOrDefault(fid) ?? "", marker));
+                    AddNote(target, _footnoteTexts.GetValueOrDefault(fid) ?? "", endnote: false);
+                    break;
+                case W.EndnoteReference eref when eref.Id?.Value is { } eid:
+                    Flush();
+                    AddNote(target, _endnoteTexts.GetValueOrDefault(eid) ?? "", endnote: true);
                     break;
             }
         }
@@ -516,12 +595,29 @@ public sealed class DocxReader
             return new InlineUIContainer(ShapeFactory.Create(shape with { Width = width, Height = height })) { BaselineAlignment = BaselineAlignment.Bottom };
 
         var embed = drawing.Descendants<A.Blip>().FirstOrDefault()?.Embed?.Value;
-        if (embed is null || _main.GetPartById(embed) is not ImagePart part) return null;
+        return ImageFrom(embed, width, height);
+    }
+
+    private Inline? ImageFrom(string? relationship, double width, double height)
+    {
+        if (string.IsNullOrEmpty(relationship) || !_main.TryGetPartById(relationship, out var found) || found is not ImagePart part) return null;
         using var stream = part.GetStream();
         using var ms = new MemoryStream();
         stream.CopyTo(ms);
-        var bytes = ms.ToArray();
-        return ImageFactory.CreateInline(bytes, part.ContentType, width, height);
+        return ImageFactory.CreateInline(ms.ToArray(), part.ContentType, width, height);
+    }
+
+    /// <summary>Imagen en el formato antiguo (VML): la usan los .docx convertidos de .doc y los objetos incrustados.</summary>
+    private Inline? ReadVmlImage(OpenXmlElement holder)
+    {
+        var image = holder.Descendants().FirstOrDefault(e => e.LocalName == "imagedata");
+        var id = image?.GetAttributes().FirstOrDefault(a => a.LocalName == "id").Value;
+        var style = image?.Parent?.GetAttributes().FirstOrDefault(a => a.LocalName == "style").Value ?? "";
+        double Size(string name, double fallback) =>
+            System.Text.RegularExpressions.Regex.Match(style, $@"(?:^|;)\s*{name}:\s*([\d.]+)(pt|in|px|cm|mm)?") is { Success: true } m
+            && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
+                ? v * m.Groups[2].Value switch { "in" => 96, "cm" => 96 / 2.54, "mm" => 96 / 25.4, "px" => 1, _ => 96 / 72.0 } : fallback;
+        return ImageFrom(id, Size("width", 200), Size("height", 150));
     }
 
     // ─────────────────────────────── Sección ───────────────────────────────
@@ -705,7 +801,7 @@ public static class ImageFactory
     {
         var image = new Image
         {
-            Source = Load(bytes),
+            Source = NovaOffice.UI.Imaging.ImageLoader.LoadOrPlaceholder(bytes, width, height),
             Width = width,
             Height = height,
             Stretch = Stretch.Fill,

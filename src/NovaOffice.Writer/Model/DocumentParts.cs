@@ -88,7 +88,7 @@ public enum TrackedChangeKind { Insert, Delete }
 /// <summary>Se guarda en Run.Tag para marcar texto insertado o eliminado con control de cambios.</summary>
 public sealed record TrackedChange(TrackedChangeKind Kind, string Author, DateTime Date);
 
-/// <summary>Se guarda en Run.Tag de la marca (número volado) de una nota al pie.</summary>
+/// <summary>Se guarda en Run.Tag de la marca (número volado) de una nota al pie o al final.</summary>
 public sealed record FootnoteReference(int Id);
 
 /// <summary>Imagen incrustada (Image.Tag).</summary>
@@ -140,21 +140,40 @@ public sealed partial class DocComment : ObservableObject
     public void RefreshQuote() => OnPropertyChanged(nameof(Quote));
 }
 
-/// <summary>Nota al pie. Su número se recalcula según el orden de aparición.</summary>
+/// <summary>Nota al pie o nota al final. Su número se recalcula según el orden de aparición.</summary>
 public sealed partial class Footnote : ObservableObject
 {
-    public Footnote(int id, string text, Run marker)
+    public Footnote(int id, string text, Run marker, bool isEndnote = false)
     {
         Id = id;
         _text = text;
         Marker = marker;
+        IsEndnote = isEndnote;
     }
 
     public int Id { get; }
+
+    /// <summary>Las notas al final se numeran aparte (i, ii, iii…) y se imprimen tras el texto.</summary>
+    public bool IsEndnote { get; }
+
+    public string Label => IsEndnote ? Roman(Number) : Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public string Kind => IsEndnote ? "Nota al final" : "Nota al pie";
+
+    private static string Roman(int n)
+    {
+        if (n is <= 0 or > 3999) return n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var text = new System.Text.StringBuilder();
+        foreach (var (value, symbol) in new[] { (1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i") })
+            for (; n >= value; n -= value) text.Append(symbol);
+        return text.ToString();
+    }
+
     public Run Marker { get; set; }
 
     [ObservableProperty] private string _text;
-    [ObservableProperty] private int _number;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Label))]
+    private int _number;
 }
 
 /// <summary>Propiedades adjuntas propias de NovaWriter sobre los elementos del FlowDocument.</summary>
@@ -175,6 +194,13 @@ public static class WriterProps
 
     public static readonly DependencyProperty IsTocProperty = DependencyProperty.RegisterAttached(
         "IsToc", typeof(bool), typeof(WriterProps), new PropertyMetadata(false));
+
+    /// <summary>Sección con la bibliografía generada a partir de las fuentes citadas.</summary>
+    public static readonly DependencyProperty IsBibliographyProperty = DependencyProperty.RegisterAttached(
+        "IsBibliography", typeof(bool), typeof(WriterProps), new PropertyMetadata(false));
+
+    public static bool GetIsBibliography(DependencyObject o) => (bool)o.GetValue(IsBibliographyProperty);
+    public static void SetIsBibliography(DependencyObject o, bool value) => o.SetValue(IsBibliographyProperty, value);
 
     public static bool GetIsToc(DependencyObject o) => (bool)o.GetValue(IsTocProperty);
     public static void SetIsToc(DependencyObject o, bool value) => o.SetValue(IsTocProperty, value);

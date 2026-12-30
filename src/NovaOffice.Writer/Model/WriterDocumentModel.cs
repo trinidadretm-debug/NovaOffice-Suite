@@ -24,6 +24,8 @@ public sealed class WriterDocumentModel
     public StyleSet Styles { get; set; }
     public ObservableCollection<DocComment> Comments { get; } = new();
     public ObservableCollection<Footnote> Footnotes { get; } = new();
+    /// <summary>Fuentes bibliográficas del documento.</summary>
+    public List<BibliographySource> Sources { get; } = new();
     public bool TrackChanges { get; set; }
     public string Title { get; set; } = "";
     public string Author { get; set; } = "";
@@ -78,21 +80,29 @@ public sealed class WriterDocumentModel
     {
         var order = AllInlines(Document.Blocks).OfType<Run>()
             .Where(r => r.Tag is FootnoteReference).ToList();
-        var number = 1;
+        int feet = 0, ends = 0;
         foreach (var run in order)
         {
             var footnote = Footnotes.FirstOrDefault(f => f.Id == ((FootnoteReference)run.Tag).Id);
             if (footnote is null) continue;
+            var previous = footnote.Label;
             footnote.Marker = run;
-            footnote.Number = number;
-            if (run.Text != number.ToString()) run.Text = number.ToString();
-            number++;
+            footnote.Number = footnote.IsEndnote ? ++ends : ++feet;
+            if (run.Text == footnote.Label) continue;
+            // Texto que se escribió pegado a la marca: se saca de ella en vez de perderlo.
+            if (run.Text.Length > previous.Length && run.Text.StartsWith(previous, StringComparison.Ordinal))
+            {
+                var rest = new Run(run.Text[previous.Length..]);
+                if (run.Parent is Span span) span.Inlines.InsertAfter(run, rest);
+                else if (run.Parent is Paragraph paragraph) paragraph.Inlines.InsertAfter(run, rest);
+            }
+            run.Text = footnote.Label;
         }
 
         foreach (var orphan in Footnotes.Where(f => !order.Contains(f.Marker)).ToList())
             Footnotes.Remove(orphan);
 
-        var sorted = Footnotes.OrderBy(f => f.Number).ToList();
+        var sorted = Footnotes.OrderBy(f => f.IsEndnote).ThenBy(f => f.Number).ToList();
         for (var i = 0; i < sorted.Count; i++)
         {
             var current = Footnotes.IndexOf(sorted[i]);
