@@ -120,7 +120,7 @@ public static class XlsxReader
                 sheet.ColumnWidths[(int)c - 1] = col.Hidden?.Value == true ? 0 : XlsxWriter.CharsToPixels(width);
         }
 
-        var sharedFormulas = new Dictionary<uint, (Node Node, CellRef Origin)>();
+        var sharedFormulas = new Dictionary<uint, (Node Node, CellRef Origin, string Text)>();
         var nextRow = 0;
         foreach (var row in ws.GetFirstChild<SheetData>()?.Elements<Row>() ?? Enumerable.Empty<Row>())
         {
@@ -142,7 +142,7 @@ public static class XlsxReader
                 if (date1904 && cell.Value is double day && ShowsDay(cell.Style.NumberFormat)) cell.Value = day + Days1904;
                 cell.Formula = ReadFormula(c.CellFormula, at, sharedFormulas, cell.Value);
                 if (cell.Formula is not (null or RawNode) && !Understood(wb, sheet, cell.Formula))
-                    cell.Formula = new RawNode(FormulaPrinter.PrintForFile(cell.Formula), cell.Value);
+                    cell.Formula = new RawNode(OriginalText(c.CellFormula!, cell.Formula, sharedFormulas), cell.Value);
                 if (cell.Formula is not (null or RawNode) && c.CellFormula?.FormulaType?.Value == CellFormulaValues.Array)
                 {
                     cell.Array = true;
@@ -277,7 +277,21 @@ public static class XlsxReader
         return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : text;
     }
 
-    private static Node? ReadFormula(CellFormula? f, CellRef at, Dictionary<uint, (Node Node, CellRef Origin)> shared, object? cached)
+    /// <summary>
+    /// Texto para guardar igual una fórmula que NovaCalc no sabe calcular. Las funciones nuevas llevan «_xlfn.» delante:
+    /// sin él, Excel no las reconoce.
+    /// </summary>
+    private static string OriginalText(CellFormula f, Node formula, Dictionary<uint, (Node Node, CellRef Origin, string Text)> shared)
+    {
+        if (!string.IsNullOrEmpty(f.Text)) return f.Text;
+        var text = FormulaPrinter.PrintForFile(formula);
+        if (f.SharedIndex?.Value is not { } si || !shared.TryGetValue(si, out var master)) return text;
+        foreach (var (prefix, name) in System.Text.RegularExpressions.Regex.Matches(master.Text, @"((?:_xlfn\.|_xlws\.)+)([A-Za-z][\w.]*)\(").Select(m => (m.Groups[1].Value, m.Groups[2].Value)).Distinct())
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![\w.])" + System.Text.RegularExpressions.Regex.Escape(name) + @"\(", m => prefix + m.Value, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return text;
+    }
+
+    private static Node? ReadFormula(CellFormula? f, CellRef at, Dictionary<uint, (Node Node, CellRef Origin, string Text)> shared, object? cached)
     {
         if (f is null) return null;
         var text = f.Text;
@@ -285,7 +299,7 @@ public static class XlsxReader
         {
             if (!string.IsNullOrEmpty(text) && FormulaParser.TryParse(text, out var master, out _))
             {
-                shared[si] = (master!, at);
+                shared[si] = (master!, at, text);
                 return master;
             }
             return shared.TryGetValue(si, out var m) ? FormulaTransform.Shift(m.Node, at.Row - m.Origin.Row, at.Col - m.Origin.Col) : null;

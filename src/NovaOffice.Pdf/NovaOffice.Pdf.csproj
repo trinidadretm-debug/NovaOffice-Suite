@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <!-- La versión de Windows 10 da acceso al OCR integrado de Windows (Windows.Media.Ocr), sin descargas. -->
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <RootNamespace>NovaOffice.Pdf</RootNamespace>

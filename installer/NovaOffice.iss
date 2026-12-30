@@ -4,11 +4,14 @@
 ;     o manualmente:  dotnet publish ... -o installer\publish  y luego  ISCC NovaOffice.iss
 ;  2) El resultado queda en installer\output\NovaOffice-Setup-<versión>.exe
 ;
-;  La app se publica "self-contained": incluye .NET 8 y se instala SIN internet.
+;  La app se publica "self-contained": incluye .NET 10 y se instala SIN internet.
 ; ───────────────────────────────────────────────────────────────────────────
 
 #define AppName      "NovaOffice Suite"
-#define AppVersion   "0.6.1"
+; build-installer.ps1 pasa la versión de Directory.Build.props
+#ifndef AppVersion
+  #define AppVersion "0.7.0"
+#endif
 #define AppPublisher "NovaOffice"
 #define AppExe       "NovaOffice.exe"
 #define PublishDir   "publish"
@@ -40,6 +43,11 @@ UninstallDisplayName={#AppName}
 ChangesAssociations=yes
 CloseApplications=yes
 RestartApplications=no
+#ifdef Firmar
+; La herramienta «firma» la define build-installer.ps1 cuando se le da un certificado.
+SignTool=firma
+SignedUninstaller=yes
+#endif
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -47,9 +55,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "assoc_docx"; Description: "Documentos de Word (.docx, .dotx, .rtf) con NovaWriter"; GroupDescription: "Abrir estos archivos con NovaOffice:"
-Name: "assoc_xlsx"; Description: "Libros de Excel (.xlsx, .xltx, .csv) con NovaCalc"; GroupDescription: "Abrir estos archivos con NovaOffice:"
-Name: "assoc_pptx"; Description: "Presentaciones de PowerPoint (.pptx, .potx) con NovaSlides"; GroupDescription: "Abrir estos archivos con NovaOffice:"
+Name: "assoc_docx"; Description: "Documentos de Word (.docx, .dotx, .rtf, .odt) con NovaWriter"; GroupDescription: "Abrir estos archivos con NovaOffice:"
+Name: "assoc_xlsx"; Description: "Libros de Excel (.xlsx, .xltx, .csv, .ods) con NovaCalc"; GroupDescription: "Abrir estos archivos con NovaOffice:"
+Name: "assoc_pptx"; Description: "Presentaciones de PowerPoint (.pptx, .potx, .odp) con NovaSlides"; GroupDescription: "Abrir estos archivos con NovaOffice:"
 Name: "assoc_pdf";  Description: "Documentos PDF (.pdf) con NovaPDF"; GroupDescription: "Abrir estos archivos con NovaOffice:"
 
 [Files]

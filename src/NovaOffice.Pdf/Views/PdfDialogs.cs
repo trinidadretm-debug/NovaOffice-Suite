@@ -177,7 +177,7 @@ public static class DigitalSignatureDialog
             if (password is null) return false;
             try
             {
-                chosen = new X509Certificate2(dialog.FileName, password, X509KeyStorageFlags.UserKeySet);
+                chosen = X509CertificateLoader.LoadPkcs12FromFile(dialog.FileName, password, X509KeyStorageFlags.UserKeySet);
                 if (!chosen.HasPrivateKey) throw new System.Security.Cryptography.CryptographicException("El archivo no contiene la clave privada.");
                 return true;
             }
