@@ -23,6 +23,10 @@ public sealed class CalcEngine
     // Índice inverso: qué fórmulas leen una celda dada (evita recorrer todas las fórmulas en cada cambio).
     private readonly DependencyIndex _dependents = new();
     private readonly HashSet<(Worksheet, long)> _evaluating = new();
+    // Fórmulas matriciales (FILTRAR, UNICOS…) y el bloque que ocupa el resultado de cada una.
+    private readonly HashSet<(Worksheet, long)> _arrays = new();
+    private readonly Dictionary<(Worksheet, long), RangeRef> _spills = new();
+    private readonly List<(Worksheet Sheet, CellRef Cell)> _spillChanged = new();
 
     public CalcEngine(Workbook workbook) => _workbook = workbook;
 
@@ -48,6 +52,8 @@ public sealed class CalcEngine
             {
                 existing.Value = null;
                 existing.Formula = null;
+                existing.Array = false;
+                existing.SpillOwner = null;
                 sheet.Set(cell, existing);
             }
             Unregister(sheet, cell);
@@ -57,14 +63,18 @@ public sealed class CalcEngine
 
         if (input.StartsWith('=') && input.Length > 1)
         {
-            if (!FormulaParser.TryParse(input, out var node, out var error)) return error;
+            if (CheckFormula(sheet, input, out var node) is { } error) return error;
             SetFormula(sheet, cell, node!);
             return null;
         }
 
-        var parsed = InputParser.Parse(input, out var suggestedFormat);
         var target = sheet.GetOrCreate(cell);
+        // Celda con formato Texto: se guarda tal cual (un código como 00123 no pierde los ceros).
+        string? suggestedFormat = null;
+        var parsed = target.Style.NumberFormat == "@" ? input.StartsWith('\'') ? input[1..] : input : InputParser.Parse(input, out suggestedFormat);
         target.Formula = null;
+        target.Array = false;
+        target.SpillOwner = null;
         target.Value = parsed;
         if (suggestedFormat is not null && target.Style.NumberFormat == "General")
             target.Style = target.Style with { NumberFormat = suggestedFormat };
@@ -74,10 +84,21 @@ public sealed class CalcEngine
         return null;
     }
 
+    /// <summary>Comprueba una fórmula escrita (sintaxis y nombres). Devuelve el error, o null si es válida.</summary>
+    public string? CheckFormula(Worksheet sheet, string input, out Node? node)
+    {
+        if (!FormulaParser.TryParse(input, out node, out var error)) return error;
+        var unknown = FormulaTransform.Descendants(node!).OfType<NameNode>().FirstOrDefault(n => _workbook.FindName(n.Name, sheet) is null);
+        return unknown is null ? null : $"Nombre desconocido «{unknown.Name}».";
+    }
+
     public void SetFormula(Worksheet sheet, CellRef cell, Node formula, bool recalc = true)
     {
         var target = sheet.GetOrCreate(cell);
+        ClearSpill((sheet, cell.Key));
         target.Formula = formula;
+        target.Array = false;
+        target.SpillOwner = null;
         Register(sheet, cell, formula);
         if (recalc) Recalculate(new[] { (sheet, cell) });
     }
@@ -87,6 +108,8 @@ public sealed class CalcEngine
     {
         var target = sheet.GetOrCreate(cell);
         target.Formula = null;
+        target.Array = false;
+        target.SpillOwner = null;
         target.Value = value;
         sheet.Set(cell, target);
         Unregister(sheet, cell);
@@ -103,7 +126,9 @@ public sealed class CalcEngine
             null => "",
             double d when NumberFormatter.IsDateFormat(cell.Style.NumberFormat) => NumberFormatter.Format(d, cell.Style.NumberFormat).Text,
             double d when cell.Style.NumberFormat.Contains('%') => V.FormatGeneral(d * 100) + "%",
+            double d when d != 0 && Math.Abs(d) < 1e-9 => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
             double d => d.ToString("0.###############", System.Globalization.CultureInfo.InvariantCulture),
+            string s when cell.Style.NumberFormat == "@" && !s.StartsWith('=') && !s.StartsWith('\'') => s,
             string s when InputParser.LooksNonText(s) => "'" + s,
             _ => V.ToText(cell.Value),
         };
@@ -116,10 +141,14 @@ public sealed class CalcEngine
         var key = (sheet, cell.Key);
         var list = new List<(Worksheet, RangeRef)>();
         var isVolatile = false;
-        foreach (var node in FormulaTransform.Descendants(formula))
+        foreach (var node in WithNames(sheet, formula, 0))
         {
             switch (node)
             {
+                // SUMAR.SI lee tantas celdas como el rango de criterio aunque el de suma se escriba más corto.
+                case FuncNode { Name: "SUMIF" or "AVERAGEIF", Args: { Count: 3 } args } when args[0] is RangeNode test && TopLeft(args[2]) is var (sumSheet, first) && ResolveSheet(sheet, sumSheet) is { } s:
+                    list.Add((s, new RangeRef(first.Row, first.Col, Math.Min(CellRef.MaxRows, first.Row + test.Range.Rows) - 1, Math.Min(CellRef.MaxCols, first.Col + test.Range.Cols) - 1)));
+                    break;
                 case RefNode r when ResolveSheet(sheet, r.Sheet) is { } s:
                     list.Add((s, RangeRef.Single(r.Cell)));
                     break;
@@ -136,12 +165,78 @@ public sealed class CalcEngine
         _dependents.Add(key, list);
         if (isVolatile) _volatile.Add(key);
         else _volatile.Remove(key);
+        if (sheet.Get(cell)?.Array == true || IsDynamicArray(formula)) _arrays.Add(key);
+        else _arrays.Remove(key);
     }
+
+    private static (string? Sheet, CellRef First)? TopLeft(Node node) => node switch
+    {
+        RefNode r => (r.Sheet, r.Cell),
+        RangeNode g => (g.Sheet, g.Range.TopLeft),
+        _ => null,
+    };
+
+    /// <summary>Nodos de la fórmula y de los nombres definidos que usa.</summary>
+    private IEnumerable<Node> WithNames(Worksheet sheet, Node formula, int depth)
+    {
+        foreach (var node in FormulaTransform.Descendants(formula))
+        {
+            yield return node;
+            if (node is NameNode n && depth < EvalContext.MaxNameDepth && _workbook.FindName(n.Name, sheet) is { } name)
+                foreach (var inner in WithNames(sheet, name.Formula, depth + 1)) yield return inner;
+        }
+    }
+
+    /// <summary>La fórmula devuelve un bloque de celdas que se desborda hacia abajo y a la derecha.</summary>
+    public static bool IsDynamicArray(Node? formula) => formula is FuncNode { Name: "FILTER" or "UNIQUE" or "SORT" or "SEQUENCE" };
+
+    /// <summary>Bloque que ocupa el resultado de una fórmula matricial (null si no se desborda).</summary>
+    public RangeRef? SpillRange(Worksheet sheet, CellRef cell) =>
+        _spills.TryGetValue((sheet, cell.Key), out var range) ? range : null;
 
     private void Unregister(Worksheet sheet, CellRef cell)
     {
         if (_precedents.Remove((sheet, cell.Key), out var previous)) _dependents.Remove((sheet, cell.Key), previous);
         _volatile.Remove((sheet, cell.Key));
+        _arrays.Remove((sheet, cell.Key));
+        ClearSpill((sheet, cell.Key));
+    }
+
+    private void ClearSpill((Worksheet Sheet, long Cell) owner, RangeRef? except = null)
+    {
+        if (!_spills.Remove(owner, out var range)) return;
+        foreach (var at in range.Cells())
+        {
+            if (except?.Contains(at) == true || owner.Sheet.Get(at) is not { } cell || cell.SpillOwner != owner.Cell) continue;
+            cell.SpillOwner = null;
+            cell.Value = null;
+            owner.Sheet.Set(at, cell);
+            _spillChanged.Add((owner.Sheet, at));
+        }
+    }
+
+    /// <summary>Reparte el resultado de una fórmula matricial. Si no hay sitio, #¡DESBORDAMIENTO!</summary>
+    private object? Spill(Worksheet sheet, CellRef at, RangeValue values)
+    {
+        var owner = (Sheet: sheet, Cell: at.Key);
+        if (values.Rows == 0 || values.Cols == 0) { ClearSpill(owner); return CalcError.Calc; }
+        var range = new RangeRef(at.Row, at.Col, at.Row + values.Rows - 1, at.Col + values.Cols - 1);
+        var blocked = !new CellRef(range.Row2, range.Col2).IsValid || range.Cells().Any(c => c != at && sheet.Get(c) is { } x &&
+            (x.Formula is not null || (x.Value is not null && x.SpillOwner != at.Key)));
+        ClearSpill(owner, blocked ? null : range);
+        if (blocked) return CalcError.Spill;
+        foreach (var c in range.Cells())
+        {
+            if (c == at) continue;
+            var value = values[c.Row - at.Row, c.Col - at.Col] ?? 0d;
+            var cell = sheet.GetOrCreate(c);
+            if (cell.SpillOwner != at.Key || !Equals(cell.Value, value)) _spillChanged.Add((sheet, c));
+            cell.Value = value;
+            cell.SpillOwner = at.Key;
+            sheet.Set(c, cell);
+        }
+        _spills[owner] = range;
+        return values[0, 0] ?? 0d;
     }
 
     /// <summary>Reconstruye el índice de dependencias (tras cargar un archivo o cambios estructurales).</summary>
@@ -150,6 +245,7 @@ public sealed class CalcEngine
         _precedents.Clear();
         _dependents.Clear();
         _volatile.Clear();
+        _arrays.Clear();
         foreach (var sheet in _workbook.Sheets)
         foreach (var (cell, c) in sheet.Cells)
             if (c.Formula is not null) Register(sheet, cell, c.Formula);
@@ -162,15 +258,46 @@ public sealed class CalcEngine
 
     public void RecalculateAll()
     {
+        // Los resultados desbordados se borran y se vuelven a repartir (la hoja puede haber cambiado de forma).
+        _spills.Clear();
+        foreach (var sheet in _workbook.Sheets)
+        foreach (var (at, cell) in sheet.Cells.Where(kv => kv.Value.SpillOwner is not null).ToList())
+        {
+            cell.SpillOwner = null;
+            if (cell.Formula is null) cell.Value = null;
+            sheet.Set(at, cell);
+        }
         RebuildDependencies();
         _dirty.Clear();
         _dirtyOrder.Clear();
+        _spillChanged.Clear();
         foreach (var key in _precedents.Keys) MarkDirty(key);
+        Settle();
+    }
+
+    /// <summary>Evalúa lo pendiente y, si una fórmula matricial cambió celdas vecinas, también lo que depende de ellas.</summary>
+    private void Settle()
+    {
         EvaluateDirty();
+        for (var round = 0; round < 20 && _spillChanged.Count > 0; round++)
+        {
+            var changed = _spillChanged.ToList();
+            _spillChanged.Clear();
+            Propagate(changed);
+            EvaluateDirty();
+        }
+        _spillChanged.Clear();
     }
 
     /// <summary>Recalcula las fórmulas que dependen (directa o indirectamente) de las celdas cambiadas.</summary>
     public void Recalculate(IEnumerable<(Worksheet Sheet, CellRef Cell)> changed)
+    {
+        // Las volátiles (y las matriciales, por si ahora tienen sitio) cambian siempre, y con ellas lo que las lee.
+        Propagate(changed.Concat(_volatile.Concat(_arrays).Select(k => (k.Item1, CellRef.FromKey(k.Item2)))).ToList());
+        Settle();
+    }
+
+    private void Propagate(IEnumerable<(Worksheet Sheet, CellRef Cell)> changed)
     {
         var frontier = new Queue<(Worksheet Sheet, CellRef Cell)>(changed);
         var seen = new HashSet<(Worksheet, long)>();
@@ -190,9 +317,6 @@ public sealed class CalcEngine
                 frontier.Enqueue((dependent.Sheet, CellRef.FromKey(dependent.Cell)));
             }
         }
-
-        foreach (var v in _volatile) MarkDirty(v);
-        EvaluateDirty();
     }
 
     private void MarkDirty((Worksheet, long) key)
@@ -230,7 +354,12 @@ public sealed class CalcEngine
         {
             var ctx = new EvalContext(this, sheet, cell);
             var result = ctx.Evaluate(target.Formula);
-            target.Value = Evaluator.Finalize(result, ctx);
+            if (result is RangeValue values && _arrays.Contains(key)) target.Value = Spill(sheet, cell, values);
+            else
+            {
+                ClearSpill(key);
+                target.Value = Evaluator.Finalize(result, ctx);
+            }
         }
         catch (CalcErrorException ex)
         {
@@ -310,6 +439,19 @@ public sealed class EvalContext
 
     public object? Evaluate(Node node) => Evaluator.Evaluate(node, this);
 
+    internal const int MaxNameDepth = 16;
+    private int _nameDepth;
+
+    /// <summary>Valor de un nombre definido (#¿NOMBRE? si no existe).</summary>
+    public object? EvaluateName(string name)
+    {
+        if (Engine.Workbook.FindName(name, Sheet) is not { } defined) return CalcError.Name;
+        if (_nameDepth >= MaxNameDepth) return CalcError.Circular;
+        _nameDepth++;
+        try { return Evaluate(defined.Formula); }
+        finally { _nameDepth--; }
+    }
+
     public Worksheet SheetFor(string? name) =>
         Engine.ResolveSheet(Sheet, name) ?? throw new CalcErrorException(CalcError.Ref);
 
@@ -321,6 +463,9 @@ public sealed class EvalContext
             var used = sheet.UsedRange;
             var lastRow = used is null ? 0 : Math.Min(range.Row2, used.Value.Row2);
             range = new RangeRef(range.Row1, range.Col1, Math.Max(range.Row1, lastRow), range.Col2);
+            if (range.Count > 2_000_000)
+                range = new RangeRef(range.Row1, range.Col1, range.Row2, Math.Max(range.Col1, used is null ? 0 : Math.Min(range.Col2, used.Value.Col2)));
+            if (range.Count > 20_000_000) throw new CalcErrorException(CalcError.Num);
         }
         var values = new object?[range.Rows, range.Cols];
         for (var r = 0; r < range.Rows; r++)

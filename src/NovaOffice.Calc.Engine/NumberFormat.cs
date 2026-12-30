@@ -180,7 +180,7 @@ public static partial class NumberFormatter
             var integer = trimmed.Contains('.') ? trimmed[..trimmed.IndexOf('.')] : trimmed;
             var grouping = integer.Contains(',');
             var minInt = integer.Count(c => c == '0');
-            var rounded = Math.Round(value, maxDec, MidpointRounding.AwayFromZero);
+            var rounded = Functions.Helpers.RoundAway(value, maxDec);
             var fmt = grouping ? "#,##" + new string('0', Math.Max(1, minInt))
                 : minInt == 0 ? "#" : new string('0', minInt);
             if (maxDec > 0) fmt += "." + new string('0', minDec) + new string('#', maxDec - minDec);
@@ -226,6 +226,16 @@ public static partial class NumberFormatter
                 continue;
             }
             if (c == '\\' && i + 1 < section.Length) { sb.Append(section[i + 1]); i += 2; continue; }
+            if (c == '[' && section.IndexOf(']', i) is var close and > 0)
+            {
+                // Tiempo acumulado: [h] cuenta todas las horas, también las que pasan de 24.
+                var seconds = Math.Floor(Math.Round(serial * 86400, 3));
+                var total = char.ToLowerInvariant(section[i + 1]) switch { 'h' => Math.Floor(seconds / 3600), 'm' => Math.Floor(seconds / 60), _ => seconds };
+                sb.Append(total.ToString(new string('0', close - i - 1), CultureInfo.InvariantCulture));
+                lastWasHour = char.ToLowerInvariant(section[i + 1]) == 'h';
+                i = close + 1;
+                continue;
+            }
             if (section.Length - i >= 5 && section.Substring(i, 5).Equals("AM/PM", StringComparison.OrdinalIgnoreCase))
             {
                 sb.Append(date.Hour < 12 ? "a. m." : "p. m.");
@@ -292,7 +302,8 @@ public static partial class NumberFormatter
     [GeneratedRegex("\"[^\"]*\"")]
     private static partial Regex Quoted();
 
-    [GeneratedRegex(@"\[[^\]]*\]")]
+    // Colores, condiciones e idioma entre corchetes; [h], [mm] y [ss] (tiempo acumulado) no son adornos.
+    [GeneratedRegex(@"\[(?!(?:h+|m+|s+)\])[^\]]*\]", RegexOptions.IgnoreCase)]
     private static partial Regex Brackets();
 
     [GeneratedRegex(@"\[(Red|Blue|Green|Yellow|Magenta|Cyan|Rojo|Azul|Verde|Amarillo)\]", RegexOptions.IgnoreCase)]

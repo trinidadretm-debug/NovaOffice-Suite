@@ -31,11 +31,17 @@ public static partial class SheetOps
         }
         sheet.ReplaceCells(moved);
 
-        // Fórmulas de todas las hojas que apuntan a esta.
-        foreach (var s in wb.Sheets)
-        foreach (var (_, c) in s.Cells)
-            if (c.Formula is not null)
-                c.Formula = FormulaTransform.AdjustStructure(c.Formula, s.Name, sheet.Name, rows, index, count);
+        // Fórmulas, nombres y validaciones de todas las hojas que apuntan a esta.
+        TransformFormulas(wb, sheet.Name, (node, host) => FormulaTransform.AdjustStructure(node, host, sheet.Name, rows, index, count));
+        for (var i = 0; i < wb.Pivots.Count; i++)
+        {
+            var p = wb.Pivots[i];
+            if (!string.Equals(p.SourceSheet, sheet.Name, StringComparison.OrdinalIgnoreCase) || AdjustRange(p.Source, rows, index, count) is not { } moved2) continue;
+            // Los campos son columnas de la hoja: se desplazan con ella (si se elimina el campo, queda la primera columna).
+            int Field(int col) => rows ? col : AdjustRange(new RangeRef(0, col, 0, col), false, index, count)?.Col1 ?? moved2.Col1;
+            wb.Pivots[i] = p with { Source = moved2, RowField = Field(p.RowField), ColumnField = p.ColumnField is int cf ? Field(cf) : null, ValueField = Field(p.ValueField) };
+        }
+        if (sheet.PrintArea is { } area) sheet.PrintArea = AdjustRange(area, rows, index, count);
 
         ShiftSizes(rows ? sheet.RowHeights : sheet.ColumnWidths, index, count);
         RangeRef? Adjust(RangeRef r) => AdjustRange(r, rows, index, count);
@@ -50,6 +56,17 @@ public static partial class SheetOps
         sheet.Validations.AddRange(dvs);
         foreach (var chart in sheet.Charts)
             if (Adjust(chart.Data) is { } r) chart.Data = r;
+        foreach (var owner in wb.Sheets)
+        {
+            var sparks = owner.Sparklines.Select(k =>
+            {
+                RangeRef? cell = owner == sheet ? Adjust(RangeRef.Single(k.Cell)) : RangeRef.Single(k.Cell);
+                RangeRef? data = string.Equals(k.DataSheet ?? owner.Name, sheet.Name, StringComparison.OrdinalIgnoreCase) ? Adjust(k.Data) : k.Data;
+                return cell is { } at && data is { } d ? k with { Cell = at.TopLeft, Data = d } : null;
+            }).OfType<Sparkline>().ToList();
+            owner.Sparklines.Clear();
+            owner.Sparklines.AddRange(sparks);
+        }
         if (sheet.Filter is not null)
         {
             var r = Adjust(sheet.Filter.Range);
@@ -100,20 +117,66 @@ public static partial class SheetOps
     public static void RenameSheet(Workbook wb, Worksheet sheet, string newName)
     {
         var old = sheet.Name;
+        TransformFormulas(wb, old, (node, _) => FormulaTransform.RenameSheet(node, old, newName));
         sheet.Name = newName;
+        bool IsOld(string? name) => string.Equals(name, old, StringComparison.OrdinalIgnoreCase);
+        for (var i = 0; i < wb.Names.Count; i++)
+            if (IsOld(wb.Names[i].Sheet)) wb.Names[i] = wb.Names[i] with { Sheet = newName };
+        for (var i = 0; i < wb.Pivots.Count; i++)
+            wb.Pivots[i] = wb.Pivots[i] with
+            {
+                SourceSheet = IsOld(wb.Pivots[i].SourceSheet) ? newName : wb.Pivots[i].SourceSheet,
+                TargetSheet = IsOld(wb.Pivots[i].TargetSheet) ? newName : wb.Pivots[i].TargetSheet,
+            };
         foreach (var s in wb.Sheets)
-        foreach (var (_, c) in s.Cells)
-            if (c.Formula is not null) c.Formula = FormulaTransform.RenameSheet(c.Formula, old, newName);
+            for (var i = 0; i < s.Sparklines.Count; i++)
+                if (IsOld(s.Sparklines[i].DataSheet)) s.Sparklines[i] = s.Sparklines[i] with { DataSheet = newName };
         wb.Engine.RecalculateAll();
+    }
+
+    /// <summary>
+    /// Aplica un cambio a todas las fórmulas del libro: celdas, nombres definidos y límites o listas de validación.
+    /// Las fórmulas que no se saben interpretar y dependen de la hoja cambiada quedan como su último valor.
+    /// </summary>
+    private static void TransformFormulas(Workbook wb, string changedSheet, Func<Node, string, Node> change)
+    {
+        string? Text(string? formula, string host, bool equals)
+        {
+            var body = equals ? formula?.TrimStart('=') : formula;
+            if (string.IsNullOrEmpty(body) || !FormulaParser.TryParse(body, out var node, out _)) return formula;
+            return (equals ? "=" : "") + FormulaPrinter.PrintForFile(change(node!, host));
+        }
+        foreach (var s in wb.Sheets)
+        {
+            foreach (var (_, c) in s.Cells)
+            {
+                if (c.Formula is RawNode raw)
+                {
+                    if (string.Equals(s.Name, changedSheet, StringComparison.OrdinalIgnoreCase) || raw.Text.Contains(changedSheet, StringComparison.OrdinalIgnoreCase)) c.Formula = null;
+                }
+                else if (c.Formula is not null) c.Formula = change(c.Formula, s.Name);
+            }
+            for (var i = 0; i < s.Validations.Count; i++)
+            {
+                var dv = s.Validations[i];
+                s.Validations[i] = dv with
+                {
+                    ListSource = dv.ListSource.StartsWith('=') ? Text(dv.ListSource, s.Name, true)! : dv.ListSource,
+                    MinFormula = Text(dv.MinFormula, s.Name, false), MaxFormula = Text(dv.MaxFormula, s.Name, false),
+                };
+            }
+        }
+        for (var i = 0; i < wb.Names.Count; i++) wb.Names[i] = wb.Names[i] with { Formula = change(wb.Names[i].Formula, wb.Names[i].Sheet ?? "") };
     }
 
     public static void DeleteSheet(Workbook wb, Worksheet sheet)
     {
         if (wb.Sheets.Count <= 1) throw new InvalidOperationException("El libro debe tener al menos una hoja.");
         wb.Sheets.Remove(sheet);
-        foreach (var s in wb.Sheets)
-        foreach (var (_, c) in s.Cells)
-            if (c.Formula is not null) c.Formula = FormulaTransform.RemoveSheet(c.Formula, sheet.Name);
+        TransformFormulas(wb, sheet.Name, (node, _) => FormulaTransform.RemoveSheet(node, sheet.Name));
+        wb.Names.RemoveAll(n => string.Equals(n.Sheet, sheet.Name, StringComparison.OrdinalIgnoreCase));
+        wb.RawNames.RemoveAll(n => n.Sheet == sheet);
+        wb.Pivots.RemoveAll(p => string.Equals(p.TargetSheet, sheet.Name, StringComparison.OrdinalIgnoreCase));
         wb.Engine.RecalculateAll();
     }
 
@@ -126,7 +189,12 @@ public static partial class SheetOps
     {
         var cells = new Dictionary<(int, int), Cell>();
         foreach (var c in range.Cells())
-            if (sheet.Get(c) is { } cell) cells[(c.Row - range.Row1, c.Col - range.Col1)] = cell.Clone();
+            if (sheet.Get(c) is { } cell)
+            {
+                var copy = cell.Clone();
+                copy.SpillOwner = null;
+                cells[(c.Row - range.Row1, c.Col - range.Col1)] = copy;
+            }
         return new Clip(range.Rows, range.Cols, cells, range, cut);
     }
 
@@ -135,13 +203,26 @@ public static partial class SheetOps
     /// <summary>Pega el bloque (repitiéndolo si el destino es múltiplo del tamaño). Devuelve el rango pegado.</summary>
     public static RangeRef Paste(Workbook wb, Worksheet sheet, Clip clip, RangeRef target, PasteMode mode = PasteMode.All, Worksheet? sourceSheet = null)
     {
-        var repeatRows = target.Rows % clip.Rows == 0 ? target.Rows / clip.Rows : 1;
-        var repeatCols = target.Cols % clip.Cols == 0 ? target.Cols / clip.Cols : 1;
+        var repeatRows = !clip.Cut && target.Rows % clip.Rows == 0 ? target.Rows / clip.Rows : 1;
+        var repeatCols = !clip.Cut && target.Cols % clip.Cols == 0 ? target.Cols / clip.Cols : 1;
         var dest = new RangeRef(target.Row1, target.Col1, target.Row1 + clip.Rows * repeatRows - 1, target.Col1 + clip.Cols * repeatCols - 1);
 
         if (clip.Cut && sourceSheet is not null)
             foreach (var c in clip.Source.Cells())
                 if (!dest.Contains(c) || sourceSheet != sheet) sourceSheet.Remove(c);
+
+        // Cortar y pegar mueve las celdas: lo que apuntaba a ellas (y ellas mismas) sigue apuntando al mismo dato.
+        var moves = clip.Cut && sourceSheet is not null && mode == PasteMode.All;
+        int dRow = dest.Row1 - clip.Source.Row1, dCol = dest.Col1 - clip.Source.Col1;
+        Node Moved(Node node, string origin, string host) =>
+            FormulaTransform.MoveRefs(node, origin, host, sourceSheet!.Name, clip.Source, sheet.Name, dRow, dCol);
+        if (moves)
+        {
+            foreach (var s in wb.Sheets)
+            foreach (var (_, c) in s.Cells)
+                if (c.Formula is not (null or RawNode)) c.Formula = Moved(c.Formula, s.Name, s.Name);
+            for (var i = 0; i < wb.Names.Count; i++) wb.Names[i] = wb.Names[i] with { Formula = Moved(wb.Names[i].Formula, wb.Names[i].Sheet ?? "", wb.Names[i].Sheet ?? "") };
+        }
 
         for (var rr = 0; rr < repeatRows; rr++)
         for (var cc = 0; cc < repeatCols; cc++)
@@ -153,6 +234,11 @@ public static partial class SheetOps
             clip.Cells.TryGetValue((r, c), out var src);
             var existing = sheet.Get(at);
             var cell = existing?.Clone() ?? new Cell();
+            if (mode != PasteMode.Formats)
+            {
+                cell.SpillOwner = null;
+                cell.Array = mode != PasteMode.Values && src?.Array == true;
+            }
             switch (mode)
             {
                 case PasteMode.Formats:
@@ -165,7 +251,8 @@ public static partial class SheetOps
                 default:
                     if (mode == PasteMode.All) cell.Style = src?.Style ?? CellStyle.Default;
                     cell.Value = src?.Value;
-                    cell.Formula = src?.Formula is null ? null
+                    cell.Formula = src?.Formula is null or RawNode ? null
+                        : moves ? Moved(src.Formula, sourceSheet!.Name, sheet.Name)
                         : clip.Cut ? src.Formula
                         : FormulaTransform.Shift(src.Formula, at.Row - (clip.Source.Row1 + r), at.Col - (clip.Source.Col1 + c));
                     break;
@@ -213,7 +300,7 @@ public static partial class SheetOps
                 var srcRef = srcCells[i % cells.Count];
                 var dest = destCells[i];
                 var cell = new Cell { Style = src?.Style ?? CellStyle.Default };
-                if (src?.Formula is not null)
+                if (src?.Formula is not (null or RawNode))
                     cell.Formula = FormulaTransform.Shift(src.Formula, dest.Row - srcRef.Row, dest.Col - srcRef.Col);
                 else cell.Value = generator is null ? src?.Value : generator(i);
                 sheet.Set(dest, cell);
@@ -326,9 +413,19 @@ public static partial class SheetOps
     }
 
     /// <summary>Oculta las filas cuyo valor está en la lista de ocultos de alguna columna.</summary>
-    public static void ApplyFilter(Worksheet sheet)
+    /// <summary>
+    /// Oculta las filas que no pasan el filtro (sólo toca las del rango filtrado). Con <paramref name="wb"/> recalcula,
+    /// porque SUBTOTALES depende de qué filas se ven.
+    /// </summary>
+    public static void ApplyFilter(Worksheet sheet, Workbook? wb = null)
     {
-        sheet.HiddenRows.Clear();
+        if (sheet.Filter is { } filter) sheet.HiddenRows.RemoveWhere(r => r > filter.Range.Row1 && r <= filter.Range.Row2);
+        HideFiltered(sheet);
+        wb?.Engine.RecalculateAll();
+    }
+
+    private static void HideFiltered(Worksheet sheet)
+    {
         if (sheet.Filter is not { } f) return;
         for (var r = f.Range.Row1 + 1; r <= f.Range.Row2; r++)
         {
@@ -380,6 +477,10 @@ public static partial class SheetOps
             switch (cf.Kind)
             {
                 case ConditionKind.GreaterThan when v is double d && d > cf.Value1:
+                case ConditionKind.GreaterOrEqual when v is double d5 && d5 >= cf.Value1:
+                case ConditionKind.LessOrEqual when v is double d6 && d6 <= cf.Value1:
+                case ConditionKind.NotEqualTo when v is double d7 && Math.Abs(d7 - cf.Value1) >= 1e-12:
+                case ConditionKind.NotBetween when v is double d8 && (d8 < Math.Min(cf.Value1, cf.Value2) || d8 > Math.Max(cf.Value1, cf.Value2)):
                 case ConditionKind.LessThan when v is double d2 && d2 < cf.Value1:
                 case ConditionKind.Between when v is double d3 && d3 >= Math.Min(cf.Value1, cf.Value2) && d3 <= Math.Max(cf.Value1, cf.Value2):
                 case ConditionKind.EqualTo when v is double d4 && Math.Abs(d4 - cf.Value1) < 1e-12:
@@ -422,6 +523,8 @@ public static partial class SheetOps
             try
             {
                 var node = FormulaParser.Parse(source);
+                if (node is NameNode n && wb.FindName(n.Name, sheet) is { } name) node = name.Formula;
+                if (node is RefNode one) node = new RangeNode(one.Sheet, one.Row, one.Col, one.Row, one.Col, true, true, true, true);
                 if (node is RangeNode g)
                 {
                     var s = wb.Engine.ResolveSheet(sheet, g.Sheet) ?? sheet;
@@ -440,14 +543,97 @@ public static partial class SheetOps
     public static bool IsValid(Workbook wb, Worksheet sheet, DataValidation dv, object? value)
     {
         if (value is null) return true;
-        return dv.Kind switch
+        if (dv.Kind == ValidationKind.List) return ListOptions(wb, sheet, dv).Contains(V.ToText(value), StringComparer.CurrentCultureIgnoreCase);
+        double x;
+        if (dv.Kind == ValidationKind.TextLength) x = V.ToText(value).Length;
+        else if (value is double number) x = number;
+        else return false;
+        if (dv.Kind == ValidationKind.WholeNumber && x != Math.Floor(x)) return false;
+
+        double? Limit(string? formula, double fixedValue)
         {
-            ValidationKind.List => ListOptions(wb, sheet, dv).Contains(V.ToText(value), StringComparer.CurrentCultureIgnoreCase),
-            ValidationKind.WholeNumber => value is double d && d == Math.Floor(d) && d >= dv.Min && d <= dv.Max,
-            ValidationKind.Decimal or ValidationKind.Date => value is double d2 && d2 >= dv.Min && d2 <= dv.Max,
-            ValidationKind.TextLength => V.ToText(value).Length >= dv.Min && V.ToText(value).Length <= dv.Max,
-            _ => true,
+            if (formula is null) return fixedValue;
+            try { return wb.Engine.EvaluateFormula(sheet, dv.Range.TopLeft, formula) as double?; }
+            catch (FormulaException) { return null; }
+        }
+        // Un límite que no se puede calcular no bloquea la escritura.
+        if (Limit(dv.MinFormula, dv.Min) is not { } min || Limit(dv.MaxFormula, dv.Max) is not { } max) return true;
+        return dv.Operator switch
+        {
+            ValidationOperator.NotBetween => x < min || x > max,
+            ValidationOperator.Equal => x == min,
+            ValidationOperator.NotEqual => x != min,
+            ValidationOperator.GreaterThan => x > min,
+            ValidationOperator.LessThan => x < min,
+            ValidationOperator.GreaterOrEqual => x >= min,
+            ValidationOperator.LessOrEqual => x <= min,
+            _ => x >= min && x <= max,
         };
+    }
+
+    // ─────────────────────────────── Buscar objetivo ───────────────────────────────
+
+    /// <summary>
+    /// Busca el valor de <paramref name="changing"/> con el que la fórmula de <paramref name="target"/> da
+    /// <paramref name="goal"/>. Si lo encuentra lo deja escrito y lo devuelve; si no, restaura la celda y devuelve null.
+    /// </summary>
+    public static double? GoalSeek(Workbook wb, Worksheet sheet, CellRef target, double goal, CellRef changing)
+    {
+        var original = sheet.ValueAt(changing);
+        double? Error(double x)
+        {
+            wb.Engine.SetValue(sheet, changing, x);
+            return sheet.ValueAt(target) is double y && double.IsFinite(y) ? y - goal : null;
+        }
+        var tolerance = Math.Max(1e-9, Math.Abs(goal) * 1e-10);
+        bool Done(double? e) => e is { } v && Math.Abs(v) <= tolerance;
+
+        var x0 = original as double? ?? 0;
+        var e0 = Error(x0);
+        if (Done(e0)) return x0;
+        // Secante: resuelve al instante lo lineal y casi todo lo demás.
+        var x1 = x0 == 0 ? 1 : x0 * 1.01;
+        var e1 = Error(x1);
+        for (var i = 0; i < 100 && e0 is not null && e1 is not null; i++)
+        {
+            if (Done(e1)) return x1;
+            if (e1 == e0) break;
+            var next = x1 - e1.Value * (x1 - x0) / (e1.Value - e0.Value);
+            if (!double.IsFinite(next)) break;
+            (x0, e0, x1) = (x1, e1, next);
+            e1 = Error(x1);
+        }
+        // Bisección: se busca un cambio de signo cada vez más lejos.
+        var center = original as double? ?? 0;
+        double? previous = null;
+        var from = 0d;
+        foreach (var sign in new[] { 1, -1 })
+        {
+            previous = Error(center);
+            from = center;
+            for (var step = 1e-3; step < 1e12; step *= 2)
+            {
+                var x = center + sign * step;
+                var e = Error(x);
+                if (Done(e)) return x;
+                if (previous is { } p && e is { } q && Math.Sign(p) != Math.Sign(q))
+                {
+                    double lo = from, hi = x;
+                    for (var i = 0; i < 200; i++)
+                    {
+                        var mid = (lo + hi) / 2;
+                        if (Error(mid) is not { } m) break;
+                        if (Math.Abs(m) <= tolerance) return mid;
+                        if (Math.Sign(m) == Math.Sign(p)) lo = mid;
+                        else hi = mid;
+                    }
+                    break;
+                }
+                (previous, from) = (e, x);
+            }
+        }
+        wb.Engine.SetValue(sheet, changing, original);
+        return null;
     }
 
     // ─────────────────────────────── Tablas dinámicas ───────────────────────────────

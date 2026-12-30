@@ -24,6 +24,15 @@ public sealed record RangeNode(string? Sheet, int Row1, int Col1, int Row2, int 
     public RangeRef Range => new(Row1, Col1, Row2, Col2);
 }
 
+/// <summary>Nombre definido del libro (por ejemplo «ITBIS» o «Precios»).</summary>
+public sealed record NameNode(string Name) : Node;
+
+/// <summary>
+/// Fórmula de un archivo que NovaCalc no sabe calcular: se muestra su último valor y se guarda el texto
+/// original, para que Excel la siga calculando.
+/// </summary>
+public sealed record RawNode(string Text, object? Cached) : Node;
+
 public sealed record UnaryNode(char Op, Node Operand) : Node;
 public sealed record BinaryNode(string Op, Node Left, Node Right) : Node;
 
@@ -331,8 +340,15 @@ public sealed class FormulaParser
         }
 
         if (TryParseRef(first, out var r)) return new RefNode(sheet, r.Row, r.Col, r.AbsRow, r.AbsCol);
+        if (sheet is null && IsValidName(first)) return new NameNode(first);
         throw new FormulaException($"Nombre desconocido «{first}».");
     }
+
+    /// <summary>Nombre definido admisible: empieza por letra o «_», sin espacios y que no parezca una celda.</summary>
+    public static bool IsValidName(string name) =>
+        name.Length is > 0 and <= 255 && (char.IsLetter(name[0]) || name[0] is '_' or '\\') &&
+        name.All(c => char.IsLetterOrDigit(c) || c is '_' or '.' or '\\') && !TryParseRef(name, out _) &&
+        name.ToUpperInvariant() is not ("R" or "C" or "TRUE" or "FALSE" or "VERDADERO" or "FALSO");
 
     private readonly record struct ParsedRef(int Row, int Col, bool AbsRow, bool AbsCol);
 
@@ -399,6 +415,8 @@ public static class FormulaPrinter
                 return SheetPrefix(g.Sheet) + (g.AbsCol1 ? "$" : "") + CellRef.ColumnName(g.Col1) + ":" + (g.AbsCol2 ? "$" : "") + CellRef.ColumnName(g.Col2);
             case RangeNode g:
                 return SheetPrefix(g.Sheet) + RefText(g.Row1, g.Col1, g.AbsRow1, g.AbsCol1) + ":" + RefText(g.Row2, g.Col2, g.AbsRow2, g.AbsCol2);
+            case NameNode n: return n.Name;
+            case RawNode raw: return raw.Text;
             case UnaryNode u when u.Op == '%': return Print(u.Operand, spanish, 6, xlfn) + "%";
             case UnaryNode u: return u.Op + Print(u.Operand, spanish, 6, xlfn);
             case BinaryNode b:
@@ -410,7 +428,7 @@ public static class FormulaPrinter
             case FuncNode f:
             {
                 var name = spanish ? Functions.FunctionRegistry.SpanishName(f.Name) : f.Name;
-                if (xlfn && Functions.FunctionRegistry.NeedsXlfnPrefix.Contains(f.Name)) name = "_xlfn." + name;
+                if (xlfn && Functions.FunctionRegistry.NeedsXlfnPrefix.Contains(f.Name)) name = (f.Name is "FILTER" or "SORT" ? "_xlfn._xlws." : "_xlfn.") + name;
                 return name + "(" + string.Join(",", f.Args.Select(a => Print(a, spanish, 0, xlfn))) + ")";
             }
             default: return "";
@@ -528,6 +546,40 @@ public static class FormulaTransform
         RangeNode g when string.Equals(g.Sheet, name, StringComparison.OrdinalIgnoreCase) => new ErrorNode(CalcError.Ref),
         _ => null,
     });
+
+    /// <summary>
+    /// Mover celdas (cortar y pegar): las referencias al bloque <paramref name="source"/> pasan a apuntar a su nuevo
+    /// sitio. <paramref name="origin"/> es la hoja donde estaba la fórmula y <paramref name="host"/> la hoja donde queda.
+    /// </summary>
+    public static Node MoveRefs(Node node, string origin, string host, string sourceSheet, RangeRef source, string targetSheet, int dRow, int dCol)
+    {
+        (string? Sheet, bool Moved) Where(string? sheet, RangeRef range)
+        {
+            var moved = Targets(sheet, origin, sourceSheet) && source.Contains(range.TopLeft) && source.Contains(new CellRef(range.Row2, range.Col2));
+            var at = moved ? targetSheet : sheet ?? origin;
+            var same = string.Equals(at, host, StringComparison.OrdinalIgnoreCase);
+            return (same && (sheet is null || moved) ? null : at, moved);
+        }
+        return Map(node, n =>
+        {
+            switch (n)
+            {
+                case RefNode r:
+                {
+                    var (sheet, moved) = Where(r.Sheet, RangeRef.Single(r.Cell));
+                    return moved ? r with { Sheet = sheet, Row = r.Row + dRow, Col = r.Col + dCol } : r with { Sheet = sheet };
+                }
+                case RangeNode g:
+                {
+                    var (sheet, moved) = Where(g.Sheet, g.Range);
+                    return moved && !g.WholeColumns
+                        ? g with { Sheet = sheet, Row1 = g.Row1 + dRow, Row2 = g.Row2 + dRow, Col1 = g.Col1 + dCol, Col2 = g.Col2 + dCol }
+                        : g with { Sheet = sheet };
+                }
+                default: return null;
+            }
+        });
+    }
 
     /// <summary>Recorre el árbol; <paramref name="replace"/> devuelve un nodo nuevo o null para seguir recorriendo.</summary>
     public static Node Map(Node node, Func<Node, Node?> replace)

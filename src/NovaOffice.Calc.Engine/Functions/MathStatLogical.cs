@@ -54,8 +54,34 @@ internal static class Helpers
 
     public static double RoundAway(double value, int digits)
     {
+        // En decimal, no en binario: 1.005 es 1.00499999… como double, pero el usuario ve (y Excel redondea) 1.005.
+        if (Math.Abs(value) < 1e15 && digits is >= -15 and <= 15)
+        {
+            var exact = (decimal)value;
+            if (digits >= 0) return (double)Math.Round(exact, digits, MidpointRounding.AwayFromZero);
+            var unit = (decimal)Math.Pow(10, -digits);
+            return (double)(Math.Round(exact / unit, 0, MidpointRounding.AwayFromZero) * unit);
+        }
+        if (digits > 15) return value;
         var factor = Math.Pow(10, digits);
-        return Math.Round(value * factor, MidpointRounding.AwayFromZero) / factor;
+        return factor == 0 ? 0 : Math.Round(value * factor, MidpointRounding.AwayFromZero) / factor;
+    }
+
+    /// <summary>
+    /// Rango de suma de SUMAR.SI/PROMEDIO.SI: como en Excel sólo cuenta su primera celda y toma el tamaño del
+    /// rango de criterio.
+    /// </summary>
+    public static RangeValue Aligned(Args a, int index, RangeValue criteria)
+    {
+        var (sheet, first) = a.Node(index) switch
+        {
+            RefNode r => (r.Sheet, r.Cell),
+            RangeNode { WholeColumns: false } g => (g.Sheet, g.Range.TopLeft),
+            _ => (null, new CellRef(-1, -1)),
+        };
+        if (!first.IsValid) return a.Range(index);
+        return a.Context.ReadRange(a.Context.SheetFor(sheet), new RangeRef(first.Row, first.Col,
+            Math.Min(CellRef.MaxRows, first.Row + criteria.Rows) - 1, Math.Min(CellRef.MaxCols, first.Col + criteria.Cols) - 1));
     }
 }
 
@@ -70,7 +96,7 @@ internal static class MathFunctions
         yield return F("SUMIF", "SUMAR.SI", 2, 3, C, "SUMAR.SI(rango, criterio, [rango_suma])", "Suma las celdas que cumplen un criterio.", a =>
         {
             var range = a.Range(0);
-            var sum = a.IsMissing(2) ? range : a.Range(2);
+            var sum = a.IsMissing(2) ? range : Helpers.Aligned(a, 2, range);
             var test = Criteria.Build(a.Scalar(1));
             double total = 0;
             for (var r = 0; r < range.Rows; r++)
@@ -249,13 +275,18 @@ internal static class MathFunctions
 
     private static object? Subtotal(Args a)
     {
-        var code = a.Int(0) % 100;
-        var nums = a.Numbers(1).ToList();
+        // 1-11 omiten las filas que oculta el filtro; 101-111, también las ocultadas a mano.
+        var code = a.Int(0);
+        var skipAllHidden = code > 100;
+        code %= 100;
+        var values = Visible(a, skipAllHidden).ToList();
+        if (code != 3 && values.OfType<CalcError>().FirstOrDefault() is { } error) return error;
+        var nums = values.OfType<double>().ToList();
         return code switch
         {
             1 => nums.Count == 0 ? CalcError.Div0 : nums.Average(),
             2 => (double)nums.Count,
-            3 => (double)a.Values(1).Count(v => v is not null),
+            3 => (double)values.Count(v => v is not null),
             4 => nums.Count == 0 ? 0d : nums.Max(),
             5 => nums.Count == 0 ? 0d : nums.Min(),
             6 => nums.Aggregate(1d, (x, y) => x * y),
@@ -266,6 +297,41 @@ internal static class MathFunctions
             11 => Helpers.Variance(nums, false),
             _ => CalcError.Value,
         };
+    }
+
+    /// <summary>Valores que cuentan para SUBTOTALES: sin filas ocultas ni celdas que ya son otro subtotal.</summary>
+    private static IEnumerable<object?> Visible(Args a, bool skipAllHidden)
+    {
+        for (var i = 1; i < a.Count; i++)
+        {
+            var node = a.Node(i);
+            RangeValue block;
+            RangeRef source;
+            Worksheet sheet;
+            if (node is RefNode r)
+            {
+                sheet = a.Context.SheetFor(r.Sheet);
+                source = RangeRef.Single(r.Cell);
+                block = new RangeValue(new[,] { { a.Raw(i) } });
+            }
+            else if (a.Raw(i) is RangeValue { Source: { } s, Sheet: { } own } rv) (block, source, sheet) = (rv, s, own);
+            else
+            {
+                foreach (var v in a.Range(i).Flatten()) yield return v;
+                continue;
+            }
+            for (var row = 0; row < block.Rows; row++)
+            {
+                var at = source.Row1 + row;
+                if (sheet.HiddenRows.Contains(at) && (skipAllHidden || (sheet.Filter is { } f && at > f.Range.Row1 && at <= f.Range.Row2))) continue;
+                for (var col = 0; col < block.Cols; col++)
+                {
+                    if (sheet.Get(new CellRef(at, source.Col1 + col))?.Formula is { } formula &&
+                        FormulaTransform.Descendants(formula).Any(n => n is FuncNode { Name: "SUBTOTAL" })) continue;
+                    yield return block[row, col];
+                }
+            }
+        }
     }
 }
 
@@ -287,7 +353,7 @@ internal static class StatFunctions
         yield return F("AVERAGEIF", "PROMEDIO.SI", 2, 3, C, "PROMEDIO.SI(rango, criterio, [rango_promedio])", "Media de las celdas que cumplen un criterio.", a =>
         {
             var range = a.Range(0);
-            var avg = a.IsMissing(2) ? range : a.Range(2);
+            var avg = a.IsMissing(2) ? range : Helpers.Aligned(a, 2, range);
             var test = Criteria.Build(a.Scalar(1));
             var list = new List<double>();
             for (var r = 0; r < range.Rows; r++)

@@ -27,6 +27,8 @@ public static class Evaluator
             case ErrorNode e: return e.Error;
             case RefNode r: return ctx.Engine.ValueOf(ctx.SheetFor(r.Sheet), r.Cell);
             case RangeNode g: return ctx.ReadRange(ctx.SheetFor(g.Sheet), g.Range, g.WholeColumns);
+            case NameNode n: return ctx.EvaluateName(n.Name);
+            case RawNode raw: return raw.Cached;
             case UnaryNode u: return Unary(u.Op, Evaluate(u.Operand, ctx));
             case BinaryNode b: return Binary(b.Op, Evaluate(b.Left, ctx), Evaluate(b.Right, ctx));
             case FuncNode f: return Call(f, ctx);

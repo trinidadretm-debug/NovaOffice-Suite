@@ -160,6 +160,8 @@ internal static class DateFunctions
 
 internal static class FinancialFunctions
 {
+    private static bool BadPeriods(Args a) => a.Int(3) < 1 || a.Int(4) < a.Int(3) || a.Int(4) > a.Number(1) || a.Number(1) > 100_000;
+
     public static IEnumerable<FunctionDef> Defs()
     {
         const string C = "Financieras";
@@ -227,6 +229,7 @@ internal static class FinancialFunctions
         yield return F("CUMIPMT", "PAGO.INT.ENTRE", 6, 6, C, "PAGO.INT.ENTRE(tasa, nper, va, periodo_inicial, periodo_final, tipo)", "Interés acumulado entre dos periodos.", a =>
         {
             double total = 0;
+            if (BadPeriods(a)) return CalcError.Num;
             for (var per = a.Int(3); per <= a.Int(4); per++)
                 total += Ipmt(a.Number(0), per, a.Number(1), a.Number(2), 0, a.Int(5)) is double d ? d : 0;
             return total;
@@ -235,6 +238,7 @@ internal static class FinancialFunctions
         {
             var pmt = Pmt(a.Number(0), a.Number(1), a.Number(2), 0, a.Int(5)) is double p ? p : 0;
             double total = 0;
+            if (BadPeriods(a)) return CalcError.Num;
             for (var per = a.Int(3); per <= a.Int(4); per++)
                 total += pmt - (Ipmt(a.Number(0), per, a.Number(1), a.Number(2), 0, a.Int(5)) is double d ? d : 0);
             return total;

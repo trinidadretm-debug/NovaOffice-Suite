@@ -28,6 +28,8 @@ public sealed record CellStyle
     public string NumberFormat { get; init; } = "General";
     public Borders Borders { get; init; }
     public string BorderColor { get; init; } = "#000000";
+    /// <summary>Con la hoja protegida, la celda no se puede cambiar (como en Excel, viene activado).</summary>
+    public bool Locked { get; init; } = true;
 }
 
 /// <summary>Celda: lo que escribió el usuario, su fórmula (si la hay), su valor calculado y su formato.</summary>
@@ -37,13 +39,19 @@ public sealed class Cell
     public Node? Formula { get; set; }
     public CellStyle Style { get; set; } = CellStyle.Default;
 
+    /// <summary>Fórmula matricial leída de un archivo ({=…}): su resultado puede ocupar varias celdas.</summary>
+    public bool Array { get; set; }
+
+    /// <summary>El valor lo puso una fórmula matricial de otra celda (la clave de esa celda).</summary>
+    public long? SpillOwner { get; set; }
+
     public bool HasFormula => Formula is not null;
     public bool IsEmpty => Value is null && Formula is null && ReferenceEquals(Style, CellStyle.Default);
 
-    public Cell Clone() => new() { Value = Value, Formula = Formula, Style = Style };
+    public Cell Clone() => new() { Value = Value, Formula = Formula, Style = Style, Array = Array, SpillOwner = SpillOwner };
 }
 
-public enum ConditionKind { GreaterThan, LessThan, Between, EqualTo, TextContains, Duplicate, ColorScale }
+public enum ConditionKind { GreaterThan, LessThan, Between, EqualTo, TextContains, Duplicate, ColorScale, GreaterOrEqual, LessOrEqual, NotEqualTo, NotBetween }
 
 /// <summary>Regla de formato condicional.</summary>
 public sealed record ConditionalFormat(RangeRef Range, ConditionKind Kind, double Value1 = 0, double Value2 = 0,
@@ -52,9 +60,26 @@ public sealed record ConditionalFormat(RangeRef Range, ConditionKind Kind, doubl
 
 public enum ValidationKind { List, WholeNumber, Decimal, Date, TextLength }
 
-/// <summary>Validación de datos (lista desplegable o límites).</summary>
+public enum ValidationOperator { Between, NotBetween, Equal, NotEqual, GreaterThan, LessThan, GreaterOrEqual, LessOrEqual }
+
+/// <summary>
+/// Validación de datos (lista desplegable o límites). Con operadores de un solo valor (igual, mayor que…) el valor es
+/// <see cref="Min"/>. Si un límite es una fórmula, <see cref="MinFormula"/> o <see cref="MaxFormula"/> tiene su texto.
+/// </summary>
 public sealed record DataValidation(RangeRef Range, ValidationKind Kind, string ListSource = "",
-    double Min = double.MinValue, double Max = double.MaxValue, string ErrorMessage = "El valor no es válido para esta celda.");
+    double Min = double.MinValue, double Max = double.MaxValue, string ErrorMessage = "El valor no es válido para esta celda.",
+    ValidationOperator Operator = ValidationOperator.Between, string? MinFormula = null, string? MaxFormula = null);
+
+/// <summary>Nombre definido: del libro (Sheet = null) o sólo visible en una hoja.</summary>
+public sealed record NamedRange(string Name, Node Formula, string? Sheet = null);
+
+public enum SparklineKind { Line, Column, WinLoss }
+
+/// <summary>Minigráfico dentro de una celda.</summary>
+public sealed record Sparkline(CellRef Cell, RangeRef Data, SparklineKind Kind = SparklineKind.Line, string Color = "#217346", string? DataSheet = null);
+
+/// <summary>Imagen flotante sobre la hoja (posición en píxeles a zoom 100 %).</summary>
+public sealed record SheetPicture(byte[] Bytes, string ContentType, double Left, double Top, double Width, double Height, string Name = "Imagen");
 
 /// <summary>Autofiltro: rango con encabezados y valores ocultos por columna.</summary>
 public sealed class AutoFilter
@@ -108,6 +133,18 @@ public sealed class Worksheet
     public AutoFilter? Filter { get; set; }
     public HashSet<int> HiddenRows { get; } = new();
     public List<ChartModel> Charts { get; } = new();
+    public List<Sparkline> Sparklines { get; } = new();
+    public List<SheetPicture> Pictures { get; } = new();
+
+    /// <summary>Área que se imprime (null = toda el área usada).</summary>
+    public RangeRef? PrintArea { get; set; }
+
+    /// <summary>Hoja protegida: atributos de la protección tal como se guardan en .xlsx (null = sin proteger).</summary>
+    public IReadOnlyDictionary<string, string>? Protection { get; set; }
+    public bool IsProtected => Protection is not null;
+
+    /// <summary>Con la hoja protegida, sólo se pueden cambiar las celdas desbloqueadas.</summary>
+    public bool CanEdit(CellRef c) => !IsProtected || Get(c) is { Style.Locked: false };
 
     public IEnumerable<KeyValuePair<CellRef, Cell>> Cells =>
         _cells.Select(kv => new KeyValuePair<CellRef, Cell>(CellRef.FromKey(kv.Key), kv.Value));
@@ -176,8 +213,10 @@ public sealed class Worksheet
     {
         var copy = new Worksheet(Name)
         {
-            FreezeRows = FreezeRows, FreezeCols = FreezeCols, ShowGridLines = ShowGridLines,
+            FreezeRows = FreezeRows, FreezeCols = FreezeCols, ShowGridLines = ShowGridLines, PrintArea = PrintArea, Protection = Protection,
         };
+        copy.Sparklines.AddRange(Sparklines);
+        copy.Pictures.AddRange(Pictures);
         foreach (var (k, v) in _cells) copy._cells[k] = v.Clone();
         foreach (var (k, v) in ColumnWidths) copy.ColumnWidths[k] = v;
         foreach (var (k, v) in RowHeights) copy.RowHeights[k] = v;
@@ -211,6 +250,9 @@ public sealed class Worksheet
         Filter = src.Filter;
         Charts.Clear(); Charts.AddRange(src.Charts);
         FreezeRows = src.FreezeRows; FreezeCols = src.FreezeCols; ShowGridLines = src.ShowGridLines;
+        PrintArea = src.PrintArea; Protection = src.Protection;
+        Sparklines.Clear(); Sparklines.AddRange(src.Sparklines);
+        Pictures.Clear(); Pictures.AddRange(src.Pictures);
     }
 
     internal void ReplaceCells(Dictionary<long, Cell> cells)
@@ -233,6 +275,15 @@ public sealed class Workbook
     public List<Worksheet> Sheets { get; } = new();
     public CalcEngine Engine { get; }
     public List<PivotDefinition> Pivots { get; } = new();
+    public List<NamedRange> Names { get; } = new();
+
+    /// <summary>Nombres del archivo que NovaCalc no interpreta (títulos de impresión, vínculos externos…): se guardan tal cual.</summary>
+    public List<(string Name, Worksheet? Sheet, string Text, bool Hidden)> RawNames { get; } = new();
+
+    /// <summary>Busca un nombre definido: primero el de la hoja, después el del libro.</summary>
+    public NamedRange? FindName(string name, Worksheet? sheet) =>
+        Names.FirstOrDefault(n => n.Sheet is not null && string.Equals(n.Sheet, sheet?.Name, StringComparison.OrdinalIgnoreCase) && string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))
+        ?? Names.FirstOrDefault(n => n.Sheet is null && string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase));
     public string Title { get; set; } = "";
     public string Author { get; set; } = "";
 

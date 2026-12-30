@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace NovaOffice.Calc.Engine;
 
-public enum ErrorType { Null, Div0, Value, Ref, Name, Num, NA, Circular }
+public enum ErrorType { Null, Div0, Value, Ref, Name, Num, NA, Circular, Spill, Calc }
 
 /// <summary>Valor de error (#¡DIV/0!, #N/A…). Se muestra como en Excel en español.</summary>
 public sealed record CalcError(ErrorType Type)
@@ -15,6 +15,10 @@ public sealed record CalcError(ErrorType Type)
     public static readonly CalcError NA = new(ErrorType.NA);
     public static readonly CalcError Null = new(ErrorType.Null);
     public static readonly CalcError Circular = new(ErrorType.Circular);
+    /// <summary>El resultado de una fórmula matricial no cabe: hay celdas ocupadas.</summary>
+    public static readonly CalcError Spill = new(ErrorType.Spill);
+    /// <summary>La fórmula matricial no devolvió ningún dato.</summary>
+    public static readonly CalcError Calc = new(ErrorType.Calc);
 
     /// <summary>Texto en español (como lo muestra Excel en español).</summary>
     public string Display => Type switch
@@ -26,6 +30,8 @@ public sealed record CalcError(ErrorType Type)
         ErrorType.Num => "#¡NUM!",
         ErrorType.NA => "#N/D",
         ErrorType.Null => "#¡NULO!",
+        ErrorType.Spill => "#¡DESBORDAMIENTO!",
+        ErrorType.Calc => "#¡CALC!",
         _ => "#CIRC!",
     };
 
@@ -39,6 +45,7 @@ public sealed record CalcError(ErrorType Type)
         ErrorType.Num => "#NUM!",
         ErrorType.NA => "#N/A",
         ErrorType.Null => "#NULL!",
+        ErrorType.Spill or ErrorType.Calc => "#VALUE!",
         _ => "#REF!",
     };
 
@@ -51,6 +58,8 @@ public sealed record CalcError(ErrorType Type)
         "#NUM!" or "#¡NUM!" => Num,
         "#N/A" or "#N/D" => NA,
         "#NULL!" or "#¡NULO!" => Null,
+        "#SPILL!" or "#¡DESBORDAMIENTO!" => Spill,
+        "#CALC!" or "#¡CALC!" => Calc,
         _ => null,
     };
 

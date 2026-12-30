@@ -50,7 +50,7 @@ public static class FunctionRegistry
     public static readonly HashSet<string> NeedsXlfnPrefix = new(StringComparer.OrdinalIgnoreCase)
     {
         "XLOOKUP", "XMATCH", "IFS", "SWITCH", "CONCAT", "TEXTJOIN", "MAXIFS", "MINIFS", "IFNA", "DAYS", "XOR",
-        "STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "MODE.SNGL", "RANK.EQ", "PERCENTILE.INC", "QUARTILE.INC", "FLOOR.MATH", "CEILING.MATH",
+        "FILTER", "UNIQUE", "SORT", "SEQUENCE", "STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "MODE.SNGL", "RANK.EQ", "PERCENTILE.INC", "QUARTILE.INC", "FLOOR.MATH", "CEILING.MATH",
     };
 
     /// <summary>Sugerencias para el autocompletado mientras se escribe una fórmula.</summary>
@@ -80,7 +80,8 @@ public sealed class Args
 
     public EvalContext Context => _ctx;
     public int Count => _nodes.Count;
-    public Node Node(int i) => _nodes[i];
+    /// <summary>Nodo del argumento (un nombre definido se sustituye por lo que representa).</summary>
+    public Node Node(int i) => _nodes[i] is NameNode n && _ctx.Engine.Workbook.FindName(n.Name, _ctx.Sheet) is { } name ? name.Formula : _nodes[i];
 
     public static CalcErrorException Error(CalcError e) => new(e);
 
@@ -234,6 +235,6 @@ public static class Criteria
             sb.Append(c switch { '*' => ".*", '?' => ".", _ => Regex.Escape(c.ToString()) });
         }
         sb.Append('$');
-        return new Regex(sb.ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline);
+        return new Regex(sb.ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.NonBacktracking);
     }
 }

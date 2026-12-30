@@ -6,6 +6,8 @@ using DocumentFormat.OpenXml.Spreadsheet;
 using NovaOffice.Calc.Engine.Formulas;
 using C = DocumentFormat.OpenXml.Drawing.Charts;
 using A = DocumentFormat.OpenXml.Drawing;
+using X14 = DocumentFormat.OpenXml.Office2010.Excel;
+using XM = DocumentFormat.OpenXml.Office.Excel;
 using XDR = DocumentFormat.OpenXml.Drawing.Spreadsheet;
 
 namespace NovaOffice.Calc.Engine.IO;
@@ -45,7 +47,7 @@ public static class XlsxWriter
             foreach (var sheet in wb.Sheets)
             {
                 var wsPart = wbPart.AddNewPart<WorksheetPart>();
-                WriteWorksheet(wsPart, BuildWorksheet(wsPart, sheet, styles, strings), sheet, styles, strings);
+                WriteWorksheet(wsPart, BuildWorksheet(wsPart, sheet, styles, strings), wb, sheet, styles, strings);
                 sheets.Append(new Sheet { Id = wbPart.GetIdOfPart(wsPart), SheetId = sheetId++, Name = sheet.Name });
             }
 
@@ -54,7 +56,27 @@ public static class XlsxWriter
                 if (wb.Sheets[i].Filter is { } f)
                     definedNames.Append(new DefinedName(FormulaPrinter.SheetPrefix(wb.Sheets[i].Name) + Absolute(f.Range))
                     { Name = "_xlnm._FilterDatabase", LocalSheetId = (uint)i, Hidden = true });
+            for (var i = 0; i < wb.Sheets.Count; i++)
+                if (wb.Sheets[i].PrintArea is { } area)
+                    definedNames.Append(new DefinedName(FormulaPrinter.SheetPrefix(wb.Sheets[i].Name) + Absolute(area)) { Name = "_xlnm.Print_Area", LocalSheetId = (uint)i });
+            foreach (var n in wb.Names)
+            {
+                var scope = n.Sheet is null ? -1 : wb.Sheets.FindIndex(s => string.Equals(s.Name, n.Sheet, StringComparison.OrdinalIgnoreCase));
+                if (n.Sheet is not null && scope < 0) continue;
+                definedNames.Append(new DefinedName(FormulaPrinter.PrintForFile(n.Formula)) { Name = n.Name, LocalSheetId = scope < 0 ? null : (uint)scope });
+            }
+            foreach (var (name, sheet, text, hidden) in wb.RawNames)
+            {
+                var scope = sheet is null ? -1 : wb.Sheets.IndexOf(sheet);
+                if (sheet is null || scope >= 0) definedNames.Append(new DefinedName(text) { Name = name, LocalSheetId = scope < 0 ? null : (uint)scope, Hidden = hidden ? true : null });
+            }
             if (definedNames.HasChildren) workbook.Append(definedNames);
+            if (wb.Sheets.Any(s => s.Cells.Any(c => CalcEngine.IsDynamicArray(c.Value.Formula))))
+            {
+                // Marca que usa Excel 365 para que el resultado crezca o mengüe solo, en vez de ser una matriz fija {=…}.
+                using var metadata = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(DynamicArrayMetadata));
+                wbPart.AddNewPart<CellMetadataPart>().FeedData(metadata);
+            }
             workbook.Append(new CalculationProperties { CalculationId = 191029, FullCalculationOnLoad = true });
 
             var stylePart = wbPart.AddNewPart<WorkbookStylesPart>();
@@ -79,6 +101,9 @@ public static class XlsxWriter
         buffer.Position = 0;
         buffer.CopyTo(output);
     }
+
+    private const string DynamicArrayMetadata =
+        """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray"><metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/></metadataTypes><futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata><cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>""";
 
     internal static string Absolute(RangeRef r) =>
         $"${CellRef.ColumnName(r.Col1)}${r.Row1 + 1}:${CellRef.ColumnName(r.Col2)}${r.Row2 + 1}";
@@ -118,6 +143,13 @@ public static class XlsxWriter
         // con hojas grandes). Aquí sólo queda el marcador de su posición dentro de la hoja.
         ws.Append(new SheetData());
 
+        if (sheet.Protection is { } protection)
+        {
+            var element = new SheetProtection();
+            foreach (var (name, value) in protection) element.SetAttribute(new OpenXmlAttribute(name, "", value));
+            ws.Append(element);
+        }
+
         if (sheet.Filter is { } filter) ws.Append(new DocumentFormat.OpenXml.Spreadsheet.AutoFilter { Reference = filter.Range.ToString() });
 
         if (sheet.Merges.Count > 0)
@@ -139,22 +171,69 @@ public static class XlsxWriter
 
         ws.Append(new PageMargins { Left = 0.7, Right = 0.7, Top = 0.75, Bottom = 0.75, Header = 0.3, Footer = 0.3 });
 
-        if (sheet.Charts.Count > 0)
+        if (sheet.Charts.Count > 0 || sheet.Pictures.Count > 0)
         {
             var drawingPart = part.AddNewPart<DrawingsPart>();
             drawingPart.WorksheetDrawing = new XDR.WorksheetDrawing();
             uint id = 2;
             foreach (var chart in sheet.Charts) AddChart(drawingPart, sheet, chart, id++);
+            foreach (var picture in sheet.Pictures) AddPicture(drawingPart, sheet, picture, id++);
             ws.Append(new Drawing { Id = part.GetIdOfPart(drawingPart) });
         }
+        if (sheet.Sparklines.Count > 0) ws.Append(BuildSparklines(sheet));
         return ws;
+    }
+
+    private static WorksheetExtensionList BuildSparklines(Worksheet sheet)
+    {
+        var groups = new X14.SparklineGroups();
+        groups.AddNamespaceDeclaration("xm", "http://schemas.microsoft.com/office/excel/2006/main");
+        foreach (var same in sheet.Sparklines.GroupBy(k => (k.Kind, k.Color)))
+        {
+            var group = new X14.SparklineGroup
+            {
+                DisplayEmptyCellsAs = X14.DisplayBlanksAsValues.Gap,
+                Type = same.Key.Kind switch { SparklineKind.Column => X14.SparklineTypeValues.Column, SparklineKind.WinLoss => X14.SparklineTypeValues.Stacked, _ => null },
+            };
+            string Rgb(string hex) => "FF" + hex.TrimStart('#').ToUpperInvariant();
+            group.Append(new X14.SeriesColor { Rgb = Rgb(same.Key.Color) }, new X14.NegativeColor { Rgb = "FFC00000" });
+            group.Append(new X14.Sparklines(same.Select(k => new X14.Sparkline(
+                new XM.Formula(FormulaPrinter.SheetPrefix(k.DataSheet ?? sheet.Name) + k.Data),
+                new XM.ReferenceSequence(k.Cell.ToString())))));
+            groups.Append(group);
+        }
+        var extension = new WorksheetExtension(groups) { Uri = "{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" };
+        extension.AddNamespaceDeclaration("x14", "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main");
+        return new WorksheetExtensionList(extension);
+    }
+
+    private static void AddPicture(DrawingsPart drawingPart, Worksheet sheet, SheetPicture picture, uint id)
+    {
+        var image = drawingPart.AddNewPart<ImagePart>(picture.ContentType, "rIdImg" + id);
+        using (var stream = new MemoryStream(picture.Bytes)) image.FeedData(stream);
+        var (c1, co1) = PixelToColumn(sheet, picture.Left);
+        var (r1, ro1) = PixelToRow(sheet, picture.Top);
+        var (c2, co2) = PixelToColumn(sheet, picture.Left + picture.Width);
+        var (r2, ro2) = PixelToRow(sheet, picture.Top + picture.Height);
+        (drawingPart.WorksheetDrawing ??= new XDR.WorksheetDrawing()).Append(new XDR.TwoCellAnchor(
+            new XDR.FromMarker(new XDR.ColumnId(c1.ToString()), new XDR.ColumnOffset(co1.ToString()), new XDR.RowId(r1.ToString()), new XDR.RowOffset(ro1.ToString())),
+            new XDR.ToMarker(new XDR.ColumnId(c2.ToString()), new XDR.ColumnOffset(co2.ToString()), new XDR.RowId(r2.ToString()), new XDR.RowOffset(ro2.ToString())),
+            new XDR.Picture(
+                new XDR.NonVisualPictureProperties(
+                    new XDR.NonVisualDrawingProperties { Id = id, Name = picture.Name },
+                    new XDR.NonVisualPictureDrawingProperties(new A.PictureLocks { NoChangeAspect = true })),
+                new XDR.BlipFill(new A.Blip { Embed = "rIdImg" + id }, new A.Stretch(new A.FillRectangle())),
+                new XDR.ShapeProperties(
+                    new A.Transform2D(new A.Offset { X = (long)(picture.Left * 9525), Y = (long)(picture.Top * 9525) }, new A.Extents { Cx = (long)(picture.Width * 9525), Cy = (long)(picture.Height * 9525) }),
+                    new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle })),
+            new XDR.ClientData()));
     }
 
     /// <summary>
     /// Escribe la hoja: los elementos pequeños tal cual y las filas en flujo con OpenXmlWriter, sin
     /// construir en memoria el árbol XML de todas las celdas.
     /// </summary>
-    private static void WriteWorksheet(WorksheetPart part, DocumentFormat.OpenXml.Spreadsheet.Worksheet skeleton, Worksheet sheet, StyleTable styles, SharedStrings strings)
+    private static void WriteWorksheet(WorksheetPart part, DocumentFormat.OpenXml.Spreadsheet.Worksheet skeleton, Workbook wb, Worksheet sheet, StyleTable styles, SharedStrings strings)
     {
         using var writer = OpenXmlWriter.Create(part);
         writer.WriteStartDocument();
@@ -183,7 +262,7 @@ public static class XlsxWriter
                 if (sheet.HiddenRows.Contains(r)) row.Hidden = true;
                 writer.WriteStartElement(row);
                 cells.Sort((a, b) => a.Ref.Col.CompareTo(b.Ref.Col));
-                foreach (var (cellRef, cell) in cells) writer.WriteElement(BuildCell(cellRef, cell, styles, strings));
+                foreach (var (cellRef, cell) in cells) writer.WriteElement(BuildCell(wb, sheet, cellRef, cell, styles, strings));
                 writer.WriteEndElement();
             }
             writer.WriteEndElement();
@@ -192,12 +271,23 @@ public static class XlsxWriter
         writer.Close();
     }
 
-    private static DocumentFormat.OpenXml.Spreadsheet.Cell BuildCell(CellRef cellRef, Cell cell, StyleTable styles, SharedStrings strings)
+    private static DocumentFormat.OpenXml.Spreadsheet.Cell BuildCell(Workbook wb, Worksheet sheet, CellRef cellRef, Cell cell, StyleTable styles, SharedStrings strings)
     {
         var x = new DocumentFormat.OpenXml.Spreadsheet.Cell { CellReference = cellRef.ToString() };
         var styleIndex = styles.Index(cell.Style);
         if (styleIndex > 0) x.StyleIndex = styleIndex;
-        if (cell.Formula is not null) x.Append(new CellFormula(FormulaPrinter.PrintForFile(cell.Formula)));
+        if (cell.Formula is not null)
+        {
+            var formula = new CellFormula(FormulaPrinter.PrintForFile(cell.Formula));
+            var dynamic = CalcEngine.IsDynamicArray(cell.Formula);
+            if (cell.Array || dynamic)
+            {
+                formula.FormulaType = CellFormulaValues.Array;
+                formula.Reference = (wb.Engine.SpillRange(sheet, cellRef) ?? RangeRef.Single(cellRef)).ToString();
+                if (dynamic) x.CellMetaIndex = 1;
+            }
+            x.Append(formula);
+        }
 
         switch (cell.Value)
         {
@@ -259,10 +349,14 @@ public static class XlsxWriter
                     ConditionKind.GreaterThan => ConditionalFormattingOperatorValues.GreaterThan,
                     ConditionKind.LessThan => ConditionalFormattingOperatorValues.LessThan,
                     ConditionKind.Between => ConditionalFormattingOperatorValues.Between,
+                    ConditionKind.GreaterOrEqual => ConditionalFormattingOperatorValues.GreaterThanOrEqual,
+                    ConditionKind.LessOrEqual => ConditionalFormattingOperatorValues.LessThanOrEqual,
+                    ConditionKind.NotEqualTo => ConditionalFormattingOperatorValues.NotEqual,
+                    ConditionKind.NotBetween => ConditionalFormattingOperatorValues.NotBetween,
                     _ => ConditionalFormattingOperatorValues.Equal,
                 };
                 rule.Append(new Formula(F(cf.Value1)));
-                if (cf.Kind == ConditionKind.Between) rule.Append(new Formula(F(cf.Value2)));
+                if (cf.Kind is ConditionKind.Between or ConditionKind.NotBetween) rule.Append(new Formula(F(cf.Value2)));
                 break;
         }
         formatting.Append(rule);
@@ -294,9 +388,20 @@ public static class XlsxWriter
                     ValidationKind.TextLength => DataValidationValues.TextLength,
                     _ => DataValidationValues.Decimal,
                 };
-                x.Operator = DataValidationOperatorValues.Between;
-                x.Append(new Formula1(F(dv.Min == double.MinValue ? -1e15 : dv.Min)));
-                x.Append(new Formula2(F(dv.Max == double.MaxValue ? 1e15 : dv.Max)));
+                x.Operator = dv.Operator switch
+                {
+                    ValidationOperator.NotBetween => DataValidationOperatorValues.NotBetween,
+                    ValidationOperator.Equal => DataValidationOperatorValues.Equal,
+                    ValidationOperator.NotEqual => DataValidationOperatorValues.NotEqual,
+                    ValidationOperator.GreaterThan => DataValidationOperatorValues.GreaterThan,
+                    ValidationOperator.LessThan => DataValidationOperatorValues.LessThan,
+                    ValidationOperator.GreaterOrEqual => DataValidationOperatorValues.GreaterThanOrEqual,
+                    ValidationOperator.LessOrEqual => DataValidationOperatorValues.LessThanOrEqual,
+                    _ => DataValidationOperatorValues.Between,
+                };
+                x.Append(new Formula1(dv.MinFormula ?? F(dv.Min == double.MinValue ? -1e15 : dv.Min)));
+                if (dv.Operator is ValidationOperator.Between or ValidationOperator.NotBetween)
+                    x.Append(new Formula2(dv.MaxFormula ?? F(dv.Max == double.MaxValue ? 1e15 : dv.Max)));
                 break;
         }
         return x;
@@ -460,6 +565,11 @@ public static class XlsxWriter
                         Vertical = style.VAlign switch { VAlign.Center => VerticalAlignmentValues.Center, VAlign.Top => VerticalAlignmentValues.Top, _ => null },
                         WrapText = style.Wrap ? true : null,
                     });
+                }
+                if (!style.Locked)
+                {
+                    xf.ApplyProtection = true;
+                    xf.Append(new Protection { Locked = false });
                 }
                 xfs.Append(xf);
             }

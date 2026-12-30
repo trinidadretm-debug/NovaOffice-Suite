@@ -46,6 +46,7 @@ internal static class LookupFunctions
             if (index >= returns.Cols) return CalcError.Value;
             return returns.Rows == 1 ? returns[0, index] : new RangeValue(Slice(returns, index, false));
         });
+        foreach (var def in DynamicArrays.Defs()) yield return def;
         yield return F("LOOKUP", "BUSCAR", 2, 3, C, "BUSCAR(valor_buscado, vector_de_búsqueda, [vector_de_resultado])", "Búsqueda aproximada en una fila o columna.", a =>
         {
             var look = a.Range(1);
@@ -359,7 +360,9 @@ internal static class TextFunctions
         yield return F("REPT", "REPETIR", 2, 2, C, "REPETIR(texto, núm_de_veces)", "Repite un texto.", a =>
         {
             var n = a.Int(1);
-            return n < 0 ? CalcError.Value : string.Concat(Enumerable.Repeat(a.Text(0), n));
+            var text = a.Text(0);
+            // El mismo límite que Excel: una celda admite 32 767 caracteres.
+            return n < 0 || (long)n * text.Length > 32767 ? CalcError.Value : string.Concat(Enumerable.Repeat(text, n));
         });
         yield return F("CHAR", "CARACTER", 1, 1, C, "CARACTER(número)", "Carácter con ese código.", a =>
         {
