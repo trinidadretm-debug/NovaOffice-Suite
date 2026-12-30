@@ -37,7 +37,7 @@
                 </StackPanel>
 
                 <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Text.Muted}" FontSize="11" Margin="4,0"
-                           Text="{s:Tr Sidebar_Version}" TextWrapping="Wrap"/>
+                           TextWrapping="Wrap"><Run Text="{x:Static s:AppVersion.Label}"/><LineBreak/><Run Text="{s:Tr Sidebar_Version}"/></TextBlock>
 
                 <StackPanel>
                     <RadioButton Style="{StaticResource NavItem}" GroupName="HomeNav" IsChecked="{Binding IsHomePage}">

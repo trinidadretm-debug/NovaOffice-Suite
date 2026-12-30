@@ -3,14 +3,14 @@
 ## Requisitos
 
 - Windows 10 (1809 o posterior) u 11, 64 bits.
-- **Visual Studio 2022** (17.8 o posterior) con la carga de trabajo **“Desarrollo de escritorio de .NET”**,
-  o sólo el **.NET 8 SDK** si prefieres la línea de comandos.
+- **Visual Studio 2026** con la carga de trabajo **“Desarrollo de escritorio de .NET”**,
+  o sólo el **.NET 10 SDK** si prefieres la línea de comandos.
 - Para el instalador: **Inno Setup 6.3+** (gratuito).
 
-`global.json` fija el SDK 8.0 (con `rollForward: latestFeature`), así que aunque tengas instalado
-un SDK más nuevo se usará .NET 8, que es el que admite Visual Studio 2022.
+`global.json` pide el SDK 10.0.302 o una revisión posterior de .NET 10 (`rollForward: latestFeature`).
+Visual Studio 2022 no puede compilar para .NET 10.
 
-## Visual Studio 2022
+## Visual Studio 2026
 
 1. Abre `NovaOffice.sln`.
 2. Clic derecho en **NovaOffice.App** → *Establecer como proyecto de inicio*.
@@ -61,14 +61,25 @@ Los textos de licencia de los diccionarios se copian junto a ellos en `Dictionar
 .\installer\build-installer.ps1
 ```
 
-El script ejecuta las pruebas, publica la aplicación **self-contained** (incluye .NET 8, por lo que
+El script ejecuta las pruebas, publica la aplicación **self-contained** (incluye .NET 10, por lo que
 el equipo de destino no necesita internet ni instalar nada más), la precompila con ReadyToRun y
 compila `installer\NovaOffice.iss`. El resultado queda en `installer\output\NovaOffice-Setup-<versión>.exe`.
+
+La versión se escribe sólo en `Directory.Build.props`.
+
+**Firma (opcional).** Sin firmar, Windows SmartScreen avisa al instalar. Con un certificado de firma de código en el
+almacén de Windows y el SDK de Windows instalado, su huella firma la aplicación, el instalador y el desinstalador:
+
+```powershell
+.\installer\build-installer.ps1 -CertificateThumbprint <huella>
+```
+
+**Comprobación automática.** `.github/workflows/ci.yml` compila y pasa todas las pruebas en cada cambio de `main`.
 
 El instalador:
 - Se instala por usuario sin permisos de administrador (o para todos, si se elige).
 - Crea acceso directo en Inicio y, opcionalmente, en el escritorio, con el icono de la suite.
-- Registra NovaOffice para `.docx/.dotx/.rtf`, `.xlsx/.xltx/.csv`, `.pptx/.potx` y `.pdf` (casillas
+- Registra NovaOffice para `.docx/.dotx/.rtf/.odt`, `.xlsx/.xltx/.csv/.ods`, `.pptx/.potx/.odp` y `.pdf` (casillas
   opcionales), cada tipo con su propio icono, y lo da de alta en **Configuración > Aplicaciones >
   Aplicaciones predeterminadas**. Si una extensión no tiene programa asignado, NovaOffice queda como
   predeterminado; si ya hay otro (por ejemplo Office), Windows 10/11 no permite imponerlo: al final del

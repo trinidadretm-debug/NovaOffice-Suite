@@ -48,6 +48,10 @@ public sealed class OdpReader
         if (slide.Layout == SlideLayout.Title)
             foreach (var s in slide.Elements.OfType<ShapeElement>().Where(s => s.Role == PlaceholderRole.Title)) s.Role = PlaceholderRole.CenteredTitle;
 
+        // LibreOffice pone en blanco el texto sin color propio cuando el fondo es oscuro.
+        if (slide.Background is { } back && Convert.ToInt32(back[1..3], 16) * 0.299 + Convert.ToInt32(back[3..5], 16) * 0.587 + Convert.ToInt32(back[5..7], 16) * 0.114 < 100)
+            foreach (var run in slide.Elements.OfType<ShapeElement>().Where(s => s.Fill is null).SelectMany(s => s.Text.AllRuns)) run.Color ??= "#FFFFFF";
+
         slide.Notes = string.Join("\n", page.Element(Odf.Presentation + "notes")?.Descendants(Odf.Draw + "text-box").Elements().Where(e => e.Name == Odf.Text + "p").Select(Odf.PlainText) ?? Array.Empty<string>()).Trim();
         slide.EnsureIds();
         return slide;
@@ -259,7 +263,7 @@ public sealed class OdpReader
                 Underline = Prop(styles, Odf.Style + "text-underline-style") is not (null or "none"),
                 Strike = Prop(styles, Odf.Style + "text-line-through-style") is not (null or "none"),
                 Size = size is >= 1 and <= 400 && Math.Abs(size.Value - TextDefaults.Size(role, target.Level)) > 0.1 ? Math.Round(size.Value, 1) : null,
-                Color = color == "#000000" ? null : color,
+                Color = color,
                 Font = (Prop(styles, Odf.Style + "font-name") ?? Prop(styles, Odf.Fo + "font-family"))?.Trim('\''),
             });
         }

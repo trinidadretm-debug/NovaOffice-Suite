@@ -1,6 +1,6 @@
 # Arquitectura de NovaOffice Suite
 
-Aplicación de escritorio para Windows 10/11 en **C# / .NET 8 / WPF** con patrón **MVVM**.
+Aplicación de escritorio para Windows 10/11 en **C# / .NET 10 / WPF** con patrón **MVVM**.
 Funciona 100 % sin conexión. Todo el estado del usuario vive en `%LOCALAPPDATA%\NovaOffice`.
 
 ## Estructura de carpetas
@@ -8,7 +8,7 @@ Funciona 100 % sin conexión. Todo el estado del usuario vive en `%LOCALAPPDATA%
 ```
 NovaOffice Suite/
 ├─ NovaOffice.sln
-├─ global.json                     Fija el SDK .NET 8 (compatible con Visual Studio 2022)
+├─ global.json                     Fija el SDK .NET 10 (Visual Studio 2026 o línea de comandos)
 ├─ Directory.Build.props           Opciones comunes (C# latest, nullable, versión)
 ├─ src/
 │  ├─ NovaOffice.Core/             Núcleo compartido, sin dependencias de interfaz
@@ -65,7 +65,7 @@ NovaOffice Suite/
 │  │  ├─ Show/                     Escenario con transiciones y animaciones, ventana a pantalla completa,
 │  │  │                            vista del moderador, monitores y vistas previas
 │  │  └─ SlidesDocument.cs         IDocumentTab, deshacer por copias y módulo
-│  ├─ NovaOffice.Pdf.Engine/       Motor PDF (net8.0-windows)
+│  ├─ NovaOffice.Pdf.Engine/       Motor PDF (net10.0-windows)
 │  │  ├─ Writing/                  Escritor PDF propio: árbol visual de WPF → PDF vectorial (texto con fuentes
 │  │  │                            TrueType incrustadas en subconjunto, degradados, transparencias, imágenes),
 │  │  │                            marcadores, vínculos, notas, PDF/A-2b (perfil sRGB y XMP)
@@ -73,7 +73,7 @@ NovaOffice Suite/
 │  │  │                            página, anotaciones, sellos, marcas de agua, ocultación, OCR invisible
 │  │  └─ Editing/                  Con PDFsharp: formularios AcroForm, contraseñas AES-256, firma digital CMS y
 │  │                               verificación, marcadores, metadatos; combinar/dividir; PDF/A desde PDF
-│  ├─ NovaOffice.Pdf/              Interfaz de NovaPDF (net8.0-windows10.0.19041: OCR de Windows)
+│  ├─ NovaOffice.Pdf/              Interfaz de NovaPDF (net10.0-windows10.0.19041: OCR de Windows)
 │  │  ├─ Views/PdfViewer.cs        Visor continuo, dibujo en segundo plano, herramientas, edición en línea
 │  │  ├─ Views/PdfView.xaml        Cinta, panel lateral (páginas, índice, notas, búsqueda)
 │  │  ├─ Conversion/               PDF → Word/Excel/PowerPoint, OCR (Windows.Media.Ocr), escáner (WIA)
@@ -86,7 +86,8 @@ NovaOffice Suite/
 │  │  │                            notas, chat) y lectura tolerante del JSON de los modelos
 │  │  └─ AiGrammarChecker.cs       Gramática con IA en segundo plano (cola, pausa, sólo proveedores locales)
 │  └─ NovaOffice.App/              Shell WPF (ejecutable NovaOffice.exe)
-│     ├─ Themes/                   Light.xaml, Dark.xaml (mismas claves) y Controls.xaml (estilos)
+│     ├─ Themes/                   Light.xaml, Dark.xaml (mismas claves) y Controls.xaml (estilos); el contraste alto
+│     │                            de Windows lo pinta ThemeService con los colores del sistema
 │     ├─ Languages/                es.json (base), en.json — añadir un idioma = añadir un JSON
 │     ├─ Services/                 ThemeService, DialogService, TrExtension ({s:Tr Clave}), conversores
 │     ├─ Assistant/                Panel del asistente (Redactar, Corregir, Traducir, Preguntar, Fórmulas/Diapositivas)
@@ -185,7 +186,7 @@ controladas fuerzan una última ronda de autoguardado (con límite de tiempo) an
 
 ## NovaCalc: decisiones de diseño
 
-- **Motor separado de la interfaz** (`NovaOffice.Calc.Engine`, net8.0 sin WPF): se prueba rápido y lo podrá usar
+- **Motor separado de la interfaz** (`NovaOffice.Calc.Engine`, net10.0 sin WPF): se prueba rápido y lo podrá usar
   NovaPDF para convertir y la IA para generar fórmulas.
 - **Fórmulas**: se guardan como árbol sintáctico. Se muestran en español (`=SI(SUMA(A1:A3)>0,…)`) y se escriben en
   el .xlsx en inglés con el prefijo `_xlfn.` cuando Excel lo exige. El separador de argumentos es «,» (en República
@@ -203,7 +204,7 @@ controladas fuerzan una última ronda de autoguardado (con límite de tiempo) an
 
 ## NovaSlides: decisiones de diseño
 
-- **Motor separado** (`NovaOffice.Slides.Engine`, net8.0): el modelo usa puntos (16:9 = 960 × 540 pt, igual que
+- **Motor separado** (`NovaOffice.Slides.Engine`, net10.0): el modelo usa puntos (16:9 = 960 × 540 pt, igual que
   PowerPoint; 1 pt = 12 700 EMU) y colores que pueden ser del tema (`accent1`, `tx1`…), por eso cambiar de tema
   recolorea toda la presentación y el .pptx conserva las referencias al tema.
 - **Un único dibujo**: `SlideRenderer` construye la diapositiva con controles WPF; lo usan el lienzo, las

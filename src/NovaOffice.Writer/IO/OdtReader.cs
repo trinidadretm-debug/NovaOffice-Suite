@@ -27,6 +27,7 @@ public sealed class OdtReader
         reader.ReadBlocks(body, model.Document.Blocks);
         if (model.Document.Blocks.Count == 0) model.Document.Blocks.Add(model.NewParagraph(StyleSet.NormalId));
         model.RenumberFootnotes();
+        model.FitTables();
         return model;
     }
 

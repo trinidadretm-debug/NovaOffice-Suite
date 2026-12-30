@@ -50,6 +50,21 @@ public sealed class WriterDocumentModel
         Document.IsHyphenationEnabled = false;
     }
 
+    /// <summary>
+    /// Las tablas a todo el ancho de Word y LibreOffice sobresalen un par de píxeles por sus bordes y WPF recortaría
+    /// el derecho. Las que son claramente más anchas que la página se dejan como están.
+    /// </summary>
+    public void FitTables()
+    {
+        var room = PageSetup.ContentWidth - 2;
+        foreach (var table in Document.Blocks.OfType<Table>())
+        {
+            var total = table.Columns.Sum(c => c.Width.IsAbsolute ? c.Width.Value : double.NaN);
+            if (!(total > room && total < room * 1.04)) continue;
+            foreach (var column in table.Columns) column.Width = new GridLength(column.Width.Value * room / total);
+        }
+    }
+
     public Paragraph NewParagraph(string styleId, string text = "")
     {
         var p = new Paragraph();

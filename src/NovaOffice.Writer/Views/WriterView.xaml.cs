@@ -31,6 +31,8 @@ public partial class WriterView : UserControl
         InitializeComponent();
         _document = document;
         TextArea.Document = document.Model.Document;
+        // WPF le pone 5 px a cada lado al cargar: el texto no quedaba alineado con el encabezado.
+        TextArea.Loaded += (_, _) => TextArea.Document.PagePadding = new Thickness(0);
 
         _editor = new EditorController(TextArea, document.Model, () => document.Services.Settings().UserName);
         _adorner = new AnnotationAdorner(TextArea)

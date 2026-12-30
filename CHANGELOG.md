@@ -1,5 +1,28 @@
 # Cambios
 
+## 0.7.0 — correcciones de la auditoría y mejoras
+
+**Protección**
+- Aviso al abrir un archivo de Office con contenido que la suite no conserva, y confirmación antes de guardar encima.
+  El archivo original se archiva en el historial de versiones antes de sobrescribirlo.
+- Guardar conserva los permisos, los atributos y la fecha de creación del archivo.
+- El autoguardado sólo copia los documentos con cambios.
+- Las funciones de Excel que NovaCalc no conoce se guardan tal como estaban; antes perdían el prefijo `_xlfn.` y Excel
+  mostraba `#¿NOMBRE?`.
+
+**Novedades**
+- Abre documentos de LibreOffice: .odt, .ods y .odp.
+- NovaCalc: nombres, protección de hojas, matrices dinámicas, buscar objetivo, minigráficos, imágenes y área de impresión.
+- NovaWriter: celdas combinadas, imágenes EMF, notas al final, citas, bibliografía y combinar correspondencia.
+- NovaSlides: patrón de diapositivas, temas personalizados, pie de página y número.
+- NovaPDF: conserva contraseña y permisos, firma sin quitar el cifrado y admite sello de tiempo.
+- Reabrir la última sesión y aviso de versión nueva (se activan en Configuración), y contraste alto de Windows.
+- Asistente de IA: una clave por proveedor; «local» depende de la dirección real, no del nombre del proveedor.
+
+**Desarrollo**
+- .NET 10, pruebas automáticas en GitHub, firma opcional del instalador y pruebas con archivos como los de Word,
+  Excel, PowerPoint y LibreOffice.
+
 ## 0.6.1 — auditoría completa
 
 **Protección de los documentos**

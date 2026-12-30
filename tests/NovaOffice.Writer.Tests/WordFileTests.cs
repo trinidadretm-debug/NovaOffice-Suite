@@ -28,6 +28,7 @@ public class WordFileTests
         Assert.Equal("Texto partido en control", WriterDocumentModel.PlainText(text));
         Assert.Equal("partido", string.Concat(StyleSet.Descendants(text.Inlines).OfType<Run>().Where(r => r.FontWeight == FontWeights.Bold).Select(r => r.Text)));
         Assert.Equal(TextMarkerStyle.Decimal, Assert.IsType<List>(blocks[2]).MarkerStyle);
+        Assert.InRange(((Table)blocks[3]).Columns.Sum(c => c.Width.Value), 560, m.PageSetup.ContentWidth - 1.9);
         var rows = Assert.IsType<Table>(blocks[3]).RowGroups[0].Rows;
         Assert.Equal(new[] { 2, 1, 1 }, rows.SelectMany(r => r.Cells).Select(c => c.ColumnSpan));
         Assert.Equal("y", new TextRange(rows[1].Cells[1].ContentStart, rows[1].Cells[1].ContentEnd).Text.Trim());

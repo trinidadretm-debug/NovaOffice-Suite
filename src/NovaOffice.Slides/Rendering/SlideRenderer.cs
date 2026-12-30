@@ -221,7 +221,7 @@ public static class SlideRenderer
             {
                 block.Inlines.Add(new Run(prompt));
                 block.Opacity = 0.55;
-                if (forceBold || firstRun.Bold) block.FontWeight = FontWeights.Bold;
+                if (forceBold || firstRun.Bold) (block.FontWeight, block.FontFamily) = (FontWeights.Bold, Font(BoldFamily(firstRun.Font ?? (heading ? theme.MajorFont : theme.MinorFont))));
             }
             foreach (var run in p.Runs) AddRun(block, run, role, p.Level, theme, defaultColor, heading, forceBold);
 
@@ -252,6 +252,9 @@ public static class SlideRenderer
         return panel;
     }
 
+    /// <summary>«Calibri Light» no tiene negrita: WPF la dibujaría fina. Como PowerPoint, se usa la de «Calibri».</summary>
+    private static string BoldFamily(string family) => family.EndsWith(" Light", StringComparison.OrdinalIgnoreCase) ? family[..^6] : family;
+
     private static void AddRun(TextBlock block, TextRun run, PlaceholderRole role, int level, SlideTheme theme, string defaultColor, bool heading, bool forceBold)
     {
         var pieces = run.Text.Split('\v');
@@ -259,12 +262,14 @@ public static class SlideRenderer
         {
             if (i > 0) block.Inlines.Add(new LineBreak());
             if (pieces[i].Length == 0) continue;
+            var bold = run.Bold || forceBold;
+            var family = run.Font ?? (heading ? theme.MajorFont : theme.MinorFont);
             var r = new Run(pieces[i])
             {
                 FontSize = Math.Max(1, run.Size ?? TextDefaults.Size(role, level)),
-                FontFamily = Font(run.Font ?? (heading ? theme.MajorFont : theme.MinorFont)),
+                FontFamily = Font(bold ? BoldFamily(family) : family),
                 Foreground = Brush(theme, run.Color ?? defaultColor),
-                FontWeight = run.Bold || forceBold ? FontWeights.Bold : FontWeights.Normal,
+                FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
                 FontStyle = run.Italic ? FontStyles.Italic : FontStyles.Normal,
             };
             if (run.Underline || run.Strike)

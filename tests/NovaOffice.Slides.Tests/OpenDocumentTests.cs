@@ -18,6 +18,7 @@ public class OpenDocumentTests
         var title = s.Elements.OfType<ShapeElement>().Single(e => e.Role == PlaceholderRole.Title);
         Assert.Equal("El título", title.Text.PlainText);
         Assert.True(title.Text.Paragraphs[0].Runs[0].Bold);
+        Assert.Equal("#FFFFFF", title.Text.Paragraphs[0].Runs[0].Color);
         Assert.Equal(72, title.X, 1);
         var body = s.Elements.OfType<ShapeElement>().Single(e => e.Role == PlaceholderRole.Body);
         Assert.Equal(new[] { (0, BulletKind.Bullet), (1, BulletKind.Bullet) }, body.Text.Paragraphs.Select(x => (x.Level, x.Bullet)));

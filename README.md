@@ -1,6 +1,6 @@
 # NovaOffice Suite
 
-Suite ofimática nativa para Windows 10/11 (C# · .NET 8 · WPF · MVVM) pensada para funcionar
+Suite ofimática nativa para Windows 10/11 (C# · .NET 10 · WPF · MVVM) pensada para funcionar
 **sin internet** y **resistir cortes de energía**.
 
 | Aplicación | Color | Estado |
@@ -160,7 +160,23 @@ Lectura, comentarios, edición, formularios y firma de PDF.
 - Sin modelo disponible, el panel lo explica y todo lo demás sigue funcionando. **La IA nunca cambia el documento
   sin que el usuario pulse Insertar, Reemplazar o Aplicar**, y cada cambio se deshace con Ctrl+Z.
 
+## Qué añade la versión 0.7
+
+- **Documentos de LibreOffice**: abre .odt, .ods y .odp (se guardan como .docx, .xlsx y .pptx).
+- **Aviso antes de perder nada**: al abrir un archivo de Office con contenido que la suite no conserva (macros,
+  SmartArt…), lo dice; antes de guardar encima pregunta, y el original queda en el historial de versiones.
+- **NovaCalc**: nombres definidos, proteger hojas, matrices dinámicas (FILTRAR, UNICOS, ORDENAR, SECUENCIA), buscar
+  objetivo, minigráficos, imágenes y área de impresión.
+- **NovaWriter**: celdas combinadas, notas al final, citas y bibliografía, y combinar correspondencia.
+- **NovaSlides**: patrón de diapositivas, temas personalizados, pie de página y número.
+- **NovaPDF**: conserva contraseña y permisos al guardar y añade sello de tiempo a las firmas.
+- Puede reabrir los documentos de la última sesión y avisar de versiones nuevas (se activan en Configuración), guarda una clave de
+  IA por proveedor y respeta el contraste alto de Windows.
+
 ## Limitaciones conocidas
+
+- **OpenDocument**: sólo se abre, no se guarda. Los gráficos, los comentarios y el control de cambios de esos archivos
+  no se importan; de los cuadros de texto de un .odt queda el texto.
 
 - **Compatibilidad con Microsoft Office y Google**: se guarda en los formatos estándar .docx, .xlsx, .pptx y .pdf, que
   Word, Excel, PowerPoint y Google Docs, Hojas de cálculo y Presentaciones abren directamente. Los archivos pasan

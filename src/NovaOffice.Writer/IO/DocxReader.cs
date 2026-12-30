@@ -88,6 +88,7 @@ public sealed class DocxReader
 
         if (_model.Document.Blocks.Count == 0) _model.Document.Blocks.Add(_model.NewParagraph(StyleSet.NormalId));
         _model.RenumberFootnotes();
+        _model.FitTables();
         return _model;
     }
 
