@@ -100,10 +100,12 @@ public partial class App : Application
         _singleInstance.StartListening();
 
         // 4) Lo que no es imprescindible para pintar la ventana se hace después (arranque rápido).
-        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, async () =>
         {
             ShowRecoveryIfNeeded();
+            await _main.ReopenLastSessionAsync();
             HandleArguments(e.Args, activate: false);
+            await _main.CheckForUpdatesAsync();
         });
     }
 
@@ -137,6 +139,7 @@ public partial class App : Application
             Proofing = proofing,
             Settings = () => core.Settings.Current,
             SaveSettings = core.Settings.Save,
+            ShowDocument = document => app._main?.ShowDocument(document),
         }));
 
         core.Modules.Register(new CalcModule(new CalcServices

@@ -1,4 +1,12 @@
 {
+  "Loss_Notice": "This file has content that {0} does not preserve: {1}. You can view and edit it, but saving over it would lose them.",
+  "Loss_Confirm": "Saving over “{0}” will lose what NovaOffice cannot preserve:\n\n{1}\n\nThe original file is archived first in the version history.\n\nSave over it anyway?\n(No = save under another name)",
+  "Notice_Dismiss": "Dismiss",
+  "Update_Notice": "A new version of NovaOffice is available: {0}.",
+  "Update_Open": "See download",
+  "Settings_Reopen": "On startup, reopen the documents from the last session",
+  "Settings_Updates": "Tell me on startup when there is a new version",
+  "Settings_UpdatesHint": "Checks the latest version published on GitHub. It sends no personal data and downloads nothing.",
   "_LanguageName": "English",
   "App_Title": "NovaOffice Suite",
   "Save_OpenInOtherTab": "“{0}” is open in another tab. Choose another name or close that tab first.",

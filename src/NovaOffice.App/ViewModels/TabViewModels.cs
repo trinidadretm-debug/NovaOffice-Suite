@@ -79,6 +79,16 @@ public sealed partial class DocumentTabViewModel : TabViewModel
     public object View => Document.View;
     public bool IsDirty => Document.IsDirty;
 
+    /// <summary>Lo que el archivo abierto contiene y se perdería al guardar encima. Vacía tras guardar.</summary>
+    public IReadOnlyList<string> Losses { get; private set; } = Array.Empty<string>();
+    [ObservableProperty] private string _lossNotice = "";
+
+    public void SetLosses(IReadOnlyList<string> losses)
+    {
+        Losses = losses;
+        LossNotice = losses.Count == 0 ? "" : Localizer.Instance.Format("Loss_Notice", Module.Name, string.Join(", ", losses));
+    }
+
     public override string Title => Document.DisplayName;
     public override string ToolTip => Document.FilePath ?? Document.DisplayName;
     public override string Glyph => Module.Glyph;

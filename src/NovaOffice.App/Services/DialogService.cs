@@ -35,6 +35,15 @@ public sealed class DialogService
         };
     }
 
+    /// <summary>Sí = guardar encima; No = guardar con otro nombre.</summary>
+    public SaveChoice AskOverwriteWithLosses(string documentName, IReadOnlyList<string> losses) =>
+        Show(L.Format("Loss_Confirm", documentName, "• " + string.Join("\n• ", losses)), MessageBoxButton.YesNoCancel, MessageBoxImage.Warning) switch
+        {
+            MessageBoxResult.Yes => SaveChoice.Save,
+            MessageBoxResult.No => SaveChoice.DontSave,
+            _ => SaveChoice.Cancel,
+        };
+
     public string[] PickFilesToOpen(string filter, string initialFolder)
     {
         var dialog = new OpenFileDialog

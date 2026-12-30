@@ -15,6 +15,8 @@ public sealed class AppSettings
     public string DefaultFolder { get; set; } =
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
     public bool ReopenDocumentsOnStart { get; set; } = false;
+    /// <summary>Archivos abiertos al cerrar la suite, en orden (para volver a abrirlos).</summary>
+    public List<string> LastSession { get; set; } = new();
 
     // Protección de datos
     public int AutoSaveIntervalSeconds { get; set; } = 30;
@@ -47,16 +49,36 @@ public sealed class AppSettings
     public string AiModel { get; set; } = "";
     /// <summary>Clave del proveedor en la nube, cifrada con DPAPI del usuario ("dpapi:…"). Vacía para los locales.</summary>
     public string AiApiKey { get; set; } = "";
+    /// <summary>Una clave cifrada por proveedor: la de uno nunca se envía a otro.</summary>
+    public Dictionary<string, string> AiApiKeys { get; set; } = new();
     /// <summary>Revisión gramatical con la IA mientras se escribe (sólo si hay un modelo disponible).</summary>
     public bool AiBackgroundGrammar { get; set; } = true;
     /// <summary>Idioma de destino preferido para traducir.</summary>
     public string AiTranslateTo { get; set; } = "Inglés";
 
-    public AppSettings Clone() => (AppSettings)MemberwiseClone();
+    public AppSettings Clone()
+    {
+        var copy = (AppSettings)MemberwiseClone();
+        copy.LastSession = new List<string>(LastSession);
+        copy.AiApiKeys = new Dictionary<string, string>(AiApiKeys);
+        return copy;
+    }
+
+    /// <summary>Cambia de proveedor de IA y deja activa su propia clave (vacía si no tiene).</summary>
+    public void UseAiProvider(string provider, string? newProtectedKey = null)
+    {
+        AiProvider = provider;
+        if (newProtectedKey is not null) AiApiKeys[provider] = newProtectedKey;
+        AiApiKey = AiApiKeys.GetValueOrDefault(provider, "");
+    }
 
     /// <summary>Corrige valores fuera de rango (por ejemplo editados a mano).</summary>
     public void Normalize()
     {
+        LastSession ??= new List<string>();
+        AiApiKeys ??= new Dictionary<string, string>();
+        // Hasta la 0.6 había una sola clave: era la del proveedor elegido.
+        if (AiApiKey.Length > 0 && !AiApiKeys.ContainsKey(AiProvider)) AiApiKeys[AiProvider] = AiApiKey;
         AutoSaveIntervalSeconds = Math.Clamp(AutoSaveIntervalSeconds, 5, 1800);
         RecoverySnapshotsPerDocument = Math.Clamp(RecoverySnapshotsPerDocument, 1, 50);
         MaxVersionsPerDocument = Math.Clamp(MaxVersionsPerDocument, 1, 100);

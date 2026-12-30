@@ -48,8 +48,12 @@ public sealed class AutoSaveService : IAsyncDisposable
     public bool IsRunning => _loopTask is { IsCompleted: false };
     public IReadOnlyCollection<Guid> OpenDocumentIds => _documents.Keys.ToList();
 
+    /// <summary>
+    /// Empieza a proteger un documento. Si está tal como en su archivo (o recién creado y vacío) no hay nada
+    /// que perder: no se copia hasta el primer cambio. Los restaurados o ya modificados se copian enseguida.
+    /// </summary>
     public void Register(IRecoverableDocument document) =>
-        _documents[document.DocumentId] = new Tracked(document, long.MinValue);
+        _documents[document.DocumentId] = new Tracked(document, document is Modules.IDocumentTab { IsDirty: false } ? document.ChangeStamp : long.MinValue);
 
     /// <summary>Verdadero si ya existe en disco una copia de recuperación (o el archivo guardado) de este documento.</summary>
     public bool HasSafeCopy(IRecoverableDocument document) =>

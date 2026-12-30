@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 
 namespace NovaOffice.Core.Storage;
 
@@ -36,6 +38,7 @@ public static class AtomicFileWriter
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (OperatingSystem.IsWindows()) CopyIdentity(path, tempPath);
             ReplaceDurably(tempPath, path);
         }
         catch
@@ -69,6 +72,39 @@ public static class AtomicFileWriter
         foreach (var file in Directory.EnumerateFiles(directory, "*" + TempSuffix, option))
             if (TryDelete(file)) count++;
         return count;
+    }
+
+    /// <summary>
+    /// El archivo nuevo ocupa el lugar del original: hereda sus permisos propios, sus atributos y su fecha de
+    /// creación. (ReplaceFile de Windows lo haría solo, pero no garantiza el resultado ante un corte de luz.)
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void CopyIdentity(string original, string replacement)
+    {
+        try
+        {
+            var from = new FileInfo(original);
+            if (!from.Exists) return;
+            var to = new FileInfo(replacement);
+            const AccessControlSections access = AccessControlSections.Access;
+            var security = from.GetAccessControl(access);
+            var hasOwnRules = security.AreAccessRulesProtected
+                              || security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier)).Count > 0;
+            if (hasOwnRules)
+            {
+                var copy = new FileSecurity();
+                copy.SetSecurityDescriptorSddlForm(security.GetSecurityDescriptorSddlForm(access), access);
+                to.SetAccessControl(copy);
+            }
+            to.CreationTimeUtc = from.CreationTimeUtc;
+            const FileAttributes kept = FileAttributes.Hidden | FileAttributes.System | FileAttributes.NotContentIndexed;
+            if ((from.Attributes & kept) != 0) to.Attributes |= from.Attributes & kept;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or SystemException { HResult: unchecked((int)0x80070522) })
+        {
+            // Hay unidades sin permisos (FAT, algunas de red): guardar el contenido es lo importante.
+            AppLog.Warn($"No se pudieron conservar los permisos de {original}", ex);
+        }
     }
 
     private static void ReplaceDurably(string tempPath, string targetPath)

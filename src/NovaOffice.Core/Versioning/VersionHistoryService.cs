@@ -36,6 +36,26 @@ public sealed class VersionHistoryService
 
     public int MaxVersionsPerDocument { get; set; }
 
+    /// <summary>
+    /// Archiva el archivo que está a punto de sobrescribirse, si su contenido no es ya la última versión
+    /// guardada: el original de otro programa, o lo que alguien cambió fuera de NovaOffice.
+    /// </summary>
+    public async Task<bool> ArchiveBeforeOverwriteAsync(string documentPath, CancellationToken ct = default)
+    {
+        documentPath = Path.GetFullPath(documentPath);
+        if (!File.Exists(documentPath)) return false;
+        if (GetVersions(documentPath).FirstOrDefault() is { } last && last.Size == new FileInfo(documentPath).Length
+            && await HashAsync(GetVersionFilePath(documentPath, last), ct).ConfigureAwait(false) == await HashAsync(documentPath, ct).ConfigureAwait(false)) return false;
+        await AddVersionAsync(documentPath, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    private static async Task<string> HashAsync(string path, CancellationToken ct)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return Convert.ToHexString(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false));
+    }
+
     /// <summary>Archiva el estado actual (recién guardado) del archivo.</summary>
     public async Task<DocumentVersion> AddVersionAsync(string documentPath, CancellationToken ct = default)
     {

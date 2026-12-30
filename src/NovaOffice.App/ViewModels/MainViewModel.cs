@@ -11,6 +11,7 @@ using NovaOffice.Core;
 using NovaOffice.Core.Data;
 using NovaOffice.Core.Localization;
 using NovaOffice.Core.Modules;
+using NovaOffice.Core.Platform;
 using NovaOffice.Core.Recovery;
 using NovaOffice.Core.Storage;
 
@@ -59,6 +60,72 @@ public sealed partial class MainViewModel : ObservableObject
 
     public ObservableCollection<TabViewModel> Tabs { get; } = new();
 
+    // ───────────────────────────── Avisos bajo las pestañas ─────────────────────────────
+
+    private UpdateInfo? _update;
+
+    public string NoticeText => ActiveDocument?.LossNotice is { Length: > 0 } loss ? loss
+        : _update is { } update ? L.Format("Update_Notice", update.Version) : "";
+    public bool HasNotice => NoticeText.Length > 0;
+    public bool NoticeHasLink => _update is not null && ActiveDocument?.LossNotice is not { Length: > 0 };
+
+    private void NotifyNotice()
+    {
+        OnPropertyChanged(nameof(NoticeText));
+        OnPropertyChanged(nameof(HasNotice));
+        OnPropertyChanged(nameof(NoticeHasLink));
+    }
+
+    [RelayCommand]
+    private void DismissNotice()
+    {
+        if (ActiveDocument is { LossNotice.Length: > 0 } tab) tab.LossNotice = "";
+        else _update = null;
+        NotifyNotice();
+    }
+
+    [RelayCommand]
+    private void OpenUpdatePage()
+    {
+        if (_update is null) return;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_update.Page) { UseShellExecute = true });
+        _update = null;
+        NotifyNotice();
+    }
+
+    /// <summary>Sólo si el usuario lo activó. Sin conexión no se dice nada.</summary>
+    public async Task CheckForUpdatesAsync()
+    {
+        if (!_core.Settings.Current.CheckForUpdates) return;
+        _update = await UpdateChecker.CheckAsync(typeof(MainViewModel).Assembly.GetName().Version!);
+        NotifyNotice();
+    }
+
+    /// <summary>Vuelve a abrir los documentos de la última sesión que sigan en su sitio.</summary>
+    public async Task ReopenLastSessionAsync()
+    {
+        var s = _core.Settings.Current;
+        if (!s.ReopenDocumentsOnStart) return;
+        foreach (var path in s.LastSession.ToList())
+            if (await Task.Run(() => File.Exists(path))) await OpenPathAsync(path);
+    }
+
+    private void RememberSession(IEnumerable<DocumentTabViewModel> documents)
+    {
+        var s = _core.Settings.Current;
+        if (!s.ReopenDocumentsOnStart) return;
+        var copy = s.Clone();
+        copy.LastSession = documents.Select(d => d.Document.FilePath).OfType<string>().ToList();
+        try { _core.Settings.Save(copy); }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) { AppLog.Warn("No se pudo recordar la sesión", ex); }
+    }
+
+    /// <summary>Muestra un documento creado por otro (por ejemplo, el resultado de combinar correspondencia).</summary>
+    public void ShowDocument(IDocumentTab document)
+    {
+        if (KnownModules.Find(document.ModuleId) is { } descriptor) AddDocument(document, descriptor);
+    }
+
     // ───────────────────────────── Aviso de guardado ─────────────────────────────
 
     [ObservableProperty]
@@ -92,7 +159,11 @@ public sealed partial class MainViewModel : ObservableObject
         _ = Assistant.RefreshStatus();
     }
 
-    partial void OnSelectedTabChanged(TabViewModel value) => UpdateAssistantTarget();
+    partial void OnSelectedTabChanged(TabViewModel value)
+    {
+        UpdateAssistantTarget();
+        NotifyNotice();
+    }
 
     private void UpdateAssistantTarget()
     {
@@ -212,8 +283,11 @@ public sealed partial class MainViewModel : ObservableObject
             // Restos de un guardado que un apagón interrumpió junto a este archivo.
             AtomicFileWriter.CleanupOrphanTempFiles(Path.GetDirectoryName(path)!, recursive: false);
             var document = await module.OpenAsync(path, CancellationToken.None);
-            AddDocument(document, descriptor);
+            var tab = AddDocument(document, descriptor);
             _core.Recent.Touch(path, descriptor.Id);
+            // Las plantillas se abren como documento nuevo (sin ruta): su archivo no se sobrescribe.
+            if (document.FilePath is not null) tab.SetLosses(await Task.Run(() => OfficeLossScanner.Scan(path)));
+            NotifyNotice();
         }
         catch (OperationCanceledException)
         {
@@ -269,7 +343,7 @@ public sealed partial class MainViewModel : ObservableObject
         return null;
     }
 
-    private void AddDocument(IDocumentTab document, ModuleDescriptor descriptor)
+    private DocumentTabViewModel AddDocument(IDocumentTab document, ModuleDescriptor descriptor)
     {
         var tab = new DocumentTabViewModel(document, descriptor);
         document.UndoRedo.Changed += (_, _) =>
@@ -281,6 +355,7 @@ public sealed partial class MainViewModel : ObservableObject
         Tabs.Add(tab);
         SelectedTab = tab;
         OnPropertyChanged(nameof(DocumentsText));
+        return tab;
     }
 
     // ───────────────────────────── Guardar ─────────────────────────────
@@ -296,6 +371,15 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task<bool> SaveTabAsync(DocumentTabViewModel tab, bool forceDialog)
     {
         var path = tab.Document.FilePath;
+        // Guardar encima quitaría cosas del original: que lo decida el usuario.
+        if (!forceDialog && path is not null && tab.Losses.Count > 0 && !IsTemplateOrForeignFormat(path, tab.Module))
+        {
+            switch (_dialogs.AskOverwriteWithLosses(Path.GetFileName(path), tab.Losses))
+            {
+                case SaveChoice.DontSave: forceDialog = true; break; // con otro nombre
+                case SaveChoice.Cancel: return false;
+            }
+        }
         if (forceDialog || path is null || IsTemplateOrForeignFormat(path, tab.Module))
         {
             var folder = path is not null ? Path.GetDirectoryName(path)! : _core.Settings.Current.DefaultFolder;
@@ -325,10 +409,16 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             await _core.SaveDocumentAsync(tab.Document, path);
+            tab.SetLosses(Array.Empty<string>());
+            NotifyNotice();
             ShowSaveNotice(path);
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (OperationCanceledException)
+        {
+            return false; // por ejemplo, el usuario no dio la contraseña del PDF
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // El original sigue intacto gracias a la escritura atómica.
             AppLog.Error($"No se pudo guardar {path}", ex);
@@ -356,6 +446,13 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var options = Views.PdfExportDialog.Ask(_dialogs.OwnerWindow, tab.Module.Id, pdfA, exportable.HasSelection, _core.Settings.Current.UserName);
         if (options is null) return;
+        // El mismo PDF puede estar abierto en otra pestaña: con cambios no se pisa; sin ellos se vuelve a cargar.
+        var stale = Tabs.OfType<DocumentTabViewModel>().FirstOrDefault(t => string.Equals(t.Document.FilePath, path, StringComparison.OrdinalIgnoreCase));
+        if (stale is { IsDirty: true })
+        {
+            _dialogs.Error(L.Format("Save_OpenInOtherTab", Path.GetFileName(path)));
+            return;
+        }
         try
         {
             Mouse.OverrideCursor = Cursors.Wait;
@@ -375,7 +472,12 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Mouse.OverrideCursor = null;
         }
-        if (options.OpenInNovaPdf) await OpenPathAsync(path);
+        if (stale is not null) RemoveTab(stale);
+        if (options.OpenInNovaPdf || stale is not null)
+        {
+            await OpenPathAsync(path);
+            if (!options.OpenInNovaPdf) SelectedTab = tab;
+        }
         else _core.Recent.Touch(path, KnownModules.PdfId);
     }
 
@@ -394,7 +496,11 @@ public sealed partial class MainViewModel : ObservableObject
         tab ??= SelectedTab;
         if (tab is not DocumentTabViewModel doc) return;
         if (!await ConfirmCloseAsync(doc)) return;
+        RemoveTab(doc);
+    }
 
+    private void RemoveTab(DocumentTabViewModel doc)
+    {
         _core.AutoSave.Unregister(doc.Document, discardRecoveryData: true);
         var index = Tabs.IndexOf(doc);
         Tabs.Remove(doc);
@@ -423,6 +529,8 @@ public sealed partial class MainViewModel : ObservableObject
             // Windows se apaga: no hay tiempo para preguntas. Se guarda una última copia de
             // recuperación y se conserva para ofrecerla en el próximo arranque.
             await _core.AutoSave.SaveNowAsync();
+            // Los que tienen cambios vuelven por la recuperación, no por la sesión.
+            RememberSession(Tabs.OfType<DocumentTabViewModel>().Where(d => !d.IsDirty));
             return true;
         }
 
@@ -431,6 +539,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (!await ConfirmCloseAsync(doc)) return false;
         // Sólo cuando ya es seguro que se cierra: si cancela a mitad, todos siguen protegidos.
         foreach (var doc in documents) _core.AutoSave.Unregister(doc.Document, discardRecoveryData: true);
+        RememberSession(documents);
         return true;
     }
 

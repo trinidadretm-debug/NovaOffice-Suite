@@ -77,17 +77,34 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _aiChecking;
     /// <summary>Clave escrita por el usuario (sólo en memoria; se guarda cifrada). Vacía = conservar la actual.</summary>
     public string AiApiKeyInput { get; set; } = "";
-    public bool AiHasStoredKey => _core.Settings.Current.AiApiKey.Length > 0;
+    public bool AiHasStoredKey => _core.Settings.Current.AiApiKeys.GetValueOrDefault(AiProvider, "").Length > 0;
+    /// <summary>La clave escrita ya no vale (se guardó o se cambió de proveedor): la vista vacía su cuadro.</summary>
+    public event EventHandler? AiKeyInputCleared;
+
+    private void ClearAiKeyInput()
+    {
+        AiApiKeyInput = "";
+        AiKeyInputCleared?.Invoke(this, EventArgs.Empty);
+        OnPropertyChanged(nameof(AiHasStoredKey));
+    }
 
     public AiProviderPreset AiPreset => AiProviderPreset.Find(AiProvider);
     public string AiProviderHint => AiPreset.Hint;
     public bool AiNeedsKey => AiPreset.NeedsKey || AiProvider == "Otro compatible";
-    public bool AiIsCloud => !AiPreset.IsLocal;
+    public bool AiIsCloud => !AiProviderPreset.StaysOnThisPc(AiProvider, AiEndpoint, AiModel);
+
+    partial void OnAiEndpointChanged(string value) => OnPropertyChanged(nameof(AiIsCloud));
+    partial void OnAiModelChanged(string value) => OnPropertyChanged(nameof(AiIsCloud));
+
+    // General
+    [ObservableProperty] private bool _reopenDocuments;
+    [ObservableProperty] private bool _checkForUpdates;
 
     partial void OnAiProviderChanged(string value)
     {
         var preset = AiProviderPreset.Find(value);
         if (!_loading) AiEndpoint = preset.Endpoint;
+        ClearAiKeyInput();
         OnPropertyChanged(nameof(AiProviderHint));
         OnPropertyChanged(nameof(AiNeedsKey));
         OnPropertyChanged(nameof(AiIsCloud));
@@ -99,10 +116,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     private AppSettings AiCandidate()
     {
         var s = _core.Settings.Current.Clone();
-        s.AiProvider = AiProvider;
+        s.UseAiProvider(AiProvider, AiApiKeyInput.Trim().Length > 0 ? SecretProtector.Protect(AiApiKeyInput.Trim()) : null);
         s.AiEndpoint = AiEndpoint.Trim();
         s.AiModel = AiModel.Trim();
-        if (AiApiKeyInput.Length > 0) s.AiApiKey = SecretProtector.Protect(AiApiKeyInput.Trim());
         return s;
     }
 
@@ -169,8 +185,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         AiBackgroundGrammar = s.AiBackgroundGrammar;
         _loading = false;
         if (AiModel.Length > 0 && !AiModels.Contains(AiModel)) AiModels.Add(AiModel);
-        AiApiKeyInput = "";
-        OnPropertyChanged(nameof(AiHasStoredKey));
+        ClearAiKeyInput();
+        ReopenDocuments = s.ReopenDocumentsOnStart;
+        CheckForUpdates = s.CheckForUpdates;
         ReloadLists();
         StatusMessage = "";
     }
@@ -253,7 +270,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         s.AiProvider = ai.AiProvider;
         s.AiEndpoint = ai.AiEndpoint;
         s.AiModel = ai.AiModel;
-        s.AiApiKey = AiPreset.NeedsKey || AiProvider == "Otro compatible" ? ai.AiApiKey : "";
+        s.AiApiKeys = ai.AiApiKeys;
+        s.AiApiKey = ai.AiApiKey;
+        s.ReopenDocumentsOnStart = ReopenDocuments;
+        if (!ReopenDocuments) s.LastSession = new List<string>();
+        s.CheckForUpdates = CheckForUpdates;
         s.AiBackgroundGrammar = AiBackgroundGrammar;
         _core.Settings.Save(s);
 
@@ -283,6 +304,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         FixAccents = d.AutoFixAccents;
         FixTwoInitialCaps = d.AutoFixTwoInitialCaps;
         UseReplacementList = d.UseReplacementList;
+        ReopenDocuments = d.ReopenDocumentsOnStart;
+        CheckForUpdates = d.CheckForUpdates;
         AiProvider = d.AiProvider;
         AiEndpoint = d.AiEndpoint;
         AiModel = d.AiModel;

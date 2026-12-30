@@ -57,6 +57,14 @@ public sealed class CoreServices : IAsyncDisposable
     public async Task SaveDocumentAsync(IDocumentTab document, string path, CancellationToken ct = default)
     {
         path = Path.GetFullPath(path);
+        try
+        {
+            await Versions.ArchiveBeforeOverwriteAsync(path, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn($"No se pudo archivar el original de {path}", ex);
+        }
         await document.SaveToAsync(path, ct).ConfigureAwait(false);
         try
         {

@@ -1,4 +1,12 @@
 {
+  "Loss_Notice": "Este archivo tiene cosas que {0} no conserva: {1}. Puede verlo y editarlo, pero al guardar encima se perderían.",
+  "Loss_Confirm": "Si guarda encima de «{0}» se perderá lo que NovaOffice no sabe conservar:\n\n{1}\n\nEl archivo original se archiva antes en el historial de versiones.\n\n¿Guardar encima de todos modos?\n(No = guardar con otro nombre)",
+  "Notice_Dismiss": "Cerrar el aviso",
+  "Update_Notice": "Hay una versión nueva de NovaOffice: {0}.",
+  "Update_Open": "Ver la descarga",
+  "Settings_Reopen": "Al iniciar, volver a abrir los documentos de la última sesión",
+  "Settings_Updates": "Avisar al iniciar si hay una versión nueva",
+  "Settings_UpdatesHint": "Consulta la última versión publicada en GitHub. No envía datos suyos ni descarga nada.",
   "_LanguageName": "Español",
   "App_Title": "NovaOffice Suite",
   "Save_OpenInOtherTab": "«{0}» está abierto en otra pestaña. Elija otro nombre o cierre antes esa pestaña.",

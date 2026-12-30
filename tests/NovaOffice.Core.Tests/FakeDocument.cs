@@ -15,6 +15,7 @@ public sealed class FakeDocument : IDocumentTab
     {
         _text = text;
         FilePath = filePath;
+        IsDirty = filePath is null && text.Length > 0; // texto que aún no está en ningún archivo
     }
 
     public Guid DocumentId { get; } = Guid.NewGuid();

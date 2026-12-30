@@ -46,6 +46,8 @@ public sealed class SingleInstance : IDisposable
         }
         catch (TimeoutException) { return false; }
         catch (IOException) { return false; }
+        // La otra instancia se ejecuta con otros permisos (por ejemplo, como administrador).
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     private async Task ListenAsync(CancellationToken ct)
@@ -63,7 +65,13 @@ public sealed class SingleInstance : IDisposable
                 ArgumentsReceived?.Invoke(this, args);
             }
             catch (OperationCanceledException) { return; }
-            catch (IOException ex) { AppLog.Warn("Error en la tubería de instancia única", ex); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Warn("Error en la tubería de instancia única", ex);
+                // Si no se puede crear la tubería, insistir sin pausa ocuparía un núcleo entero.
+                try { await Task.Delay(1000, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+            }
         }
     }
 

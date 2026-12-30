@@ -69,6 +69,10 @@ public class MasterTests
     }
 
     [Fact]
+    public void Lo_que_guarda_NovaSlides_no_da_avisos_de_perdida() =>
+        Assert.Empty(NovaOffice.Core.Storage.OfficeLossScanner.Scan(new MemoryStream(PptxWriter.ToBytes(Build())), ".pptx"));
+
+    [Fact]
     public void Deshacer_recupera_el_patron()
     {
         var p = Build();

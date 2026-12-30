@@ -17,6 +17,17 @@ public sealed record AiProviderPreset(string Name, string Endpoint, bool IsLocal
         new AiProviderPreset("Otro compatible", "http://localhost:8080/v1", false, false, "Cualquier servidor con API compatible con OpenAI (/v1/chat/completions)."),
     };
 
+    /// <summary>
+    /// El texto no sale del equipo: lo decide la dirección, no el nombre del proveedor. Los modelos «cloud» de
+    /// Ollama se piden a este equipo, pero se ejecutan en sus servidores.
+    /// </summary>
+    public static bool StaysOnThisPc(string provider, string endpoint, string model)
+    {
+        var address = string.IsNullOrWhiteSpace(endpoint) ? Find(provider).Endpoint : endpoint.Trim();
+        return Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.IsLoopback
+               && !model.Trim().EndsWith("-cloud", StringComparison.OrdinalIgnoreCase) && !model.Trim().EndsWith(":cloud", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static AiProviderPreset Find(string name) => All.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? All[0];
 }
 
@@ -70,7 +81,7 @@ public sealed class AiService
 
     public AppSettings Settings => _settings();
     public AiProviderPreset Preset => AiProviderPreset.Find(Settings.AiProvider);
-    public bool IsLocal => Preset.IsLocal;
+    public bool IsLocal => AiProviderPreset.StaysOnThisPc(Settings.AiProvider, Settings.AiEndpoint, Settings.AiModel);
     public string ModelName => Settings.AiModel;
     public bool IsConfigured => Settings.AiModel.Trim().Length > 0;
 

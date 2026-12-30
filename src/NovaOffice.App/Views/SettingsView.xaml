@@ -31,6 +31,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <TextBlock Style="{StaticResource Label}" Text="{s:Tr Settings_Language}"/>
@@ -47,6 +48,10 @@
                                 Margin="8,0,0,0" Command="{Binding BrowseFolderCommand}"/>
                         <TextBox Text="{Binding DefaultFolder}"/>
                     </DockPanel>
+                    <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,4">
+                        <CheckBox Content="{s:Tr Settings_Reopen}" IsChecked="{Binding ReopenDocuments}"/>
+                        <CheckBox Content="{s:Tr Settings_Updates}" IsChecked="{Binding CheckForUpdates}" ToolTip="{s:Tr Settings_UpdatesHint}"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 
