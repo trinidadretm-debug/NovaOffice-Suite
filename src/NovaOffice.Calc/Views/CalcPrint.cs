@@ -25,12 +25,15 @@ public sealed class SheetPaginator : DocumentPaginator
     private readonly string _title;
     private const double Margin = 48;
 
-    public SheetPaginator(Worksheet sheet, CalcPrintOptions options, string title)
+    private readonly Workbook? _workbook;
+
+    public SheetPaginator(Worksheet sheet, CalcPrintOptions options, string title, Workbook? workbook = null)
     {
+        _workbook = workbook;
         _sheet = sheet;
         _options = options;
         _title = title;
-        _area = options.Area ?? sheet.UsedRange ?? RangeRef.Single(new CellRef(0, 0));
+        _area = options.Area ?? sheet.PrintArea ?? sheet.UsedRange ?? RangeRef.Single(new CellRef(0, 0));
         var letter = new Size(8.5 * 96, 11 * 96);
         PageSize = options.Landscape ? new Size(letter.Height, letter.Width) : letter;
 
@@ -124,6 +127,8 @@ public sealed class SheetPaginator : DocumentPaginator
                     var fill = conditional?.Fill ?? cell?.Style.Fill;
                     if (fill is not null) dc.DrawRectangle(SheetGrid.BrushFor(fill), null, rect);
                     if (_options.GridLines) dc.DrawRectangle(null, gridPen, rect);
+                    foreach (var spark in _sheet.Sparklines)
+                        if (spark.Cell == at) SheetGrid.DrawSparkline(dc, _workbook, _sheet, spark, rect);
                     if (cell is not null)
                     {
                         var style = cell.Style;
@@ -153,6 +158,18 @@ public sealed class SheetPaginator : DocumentPaginator
                 }
                 y += h;
             }
+
+            // Imágenes cuya esquina cae dentro de la página.
+            double pageLeft = Enumerable.Range(0, c1).Sum(_sheet.ColumnWidth), pageTop = Enumerable.Range(0, r1).Sum(_sheet.RowHeight);
+            double pageWidth = Enumerable.Range(c1, c2 - c1 + 1).Sum(_sheet.ColumnWidth), pageHeight = Enumerable.Range(r1, r2 - r1 + 1).Sum(_sheet.RowHeight);
+            foreach (var picture in _sheet.Pictures)
+            {
+                var at = new Rect(picture.Left - pageLeft, picture.Top - pageTop, picture.Width, picture.Height);
+                if (at.X < 0 || at.Y < 0 || at.X >= pageWidth || at.Y >= pageHeight || SheetGrid.LoadImage(picture.Bytes) is not { } image) continue;
+                at.Scale(_scale, _scale);
+                at.Offset(Margin, Margin + 4);
+                dc.DrawImage(image, at);
+            }
         }
         drawing.Freeze();
         var visual = new DrawingVisual();
@@ -166,7 +183,7 @@ public static class CalcPrint
     public static CalcPrintOptions? AskOptions(Window? owner, bool hasSelection)
     {
         var b = new UI.Dialogs.DialogBuilder(owner, "Imprimir hoja", 420);
-        var what = b.Row("Imprimir:", UI.Dialogs.DialogBuilder.Combo(new[] { (false, "Hoja completa (área usada)"), (true, "Sólo la selección") }, false));
+        var what = b.Row("Imprimir:", UI.Dialogs.DialogBuilder.Combo(new[] { (false, "Hoja completa (o su área de impresión)"), (true, "Sólo la selección") }, false));
         what.IsEnabled = hasSelection;
         var orientation = b.Row("Orientación:", UI.Dialogs.DialogBuilder.Combo(new[] { (false, "Vertical"), (true, "Horizontal") }, false));
         var fit = b.Row("Ajustar al ancho de la página:", new CheckBox { IsChecked = true });
@@ -179,7 +196,7 @@ public static class CalcPrint
     {
         if (AskOptions(owner, !selection.IsSingleCell) is not { } options) return;
         if (options.Area is not null) options = options with { Area = selection };
-        var paginator = new SheetPaginator(sheet, options, title);
+        var paginator = new SheetPaginator(sheet, options, title, wb);
         var dialog = new PrintDialog { UserPageRangeEnabled = false };
         if (dialog.PrintTicket is { } ticket)
             ticket.PageOrientation = options.Landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
@@ -188,7 +205,7 @@ public static class CalcPrint
 
     public static void Preview(Workbook wb, Worksheet sheet, Window? owner, string title)
     {
-        var paginator = new SheetPaginator(sheet, new CalcPrintOptions(), title);
+        var paginator = new SheetPaginator(sheet, new CalcPrintOptions(), title, wb);
         var stream = new MemoryStream();
         var package = Package.Open(stream, FileMode.Create, FileAccess.ReadWrite);
         var uri = new Uri($"pack://novacalc-preview-{Guid.NewGuid():N}.xps");

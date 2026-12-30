@@ -1,3 +1,4 @@
+using NovaOffice.Calc.Engine.Formulas;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -40,6 +41,7 @@ public static class CalcDialogs
         var halign = b.Row("Alineación horizontal:", Combo(new[] { (HAlign.General, "General"), (HAlign.Left, "Izquierda"), (HAlign.Center, "Centro"), (HAlign.Right, "Derecha") }, current.HAlign));
         var valign = b.Row("Alineación vertical:", Combo(new[] { (VAlign.Top, "Superior"), (VAlign.Center, "Centro"), (VAlign.Bottom, "Inferior") }, current.VAlign));
         var wrap = b.Row("Ajustar texto:", new CheckBox { IsChecked = current.Wrap });
+        var locked = b.Row("Bloqueada (al proteger la hoja):", new CheckBox { IsChecked = current.Locked });
         var borders = b.Row("Bordes:", Combo(new[] { (Borders.None, "Sin bordes"), (Borders.All, "Todos los bordes"), (Borders.Bottom, "Inferior"), (Borders.Top | Borders.Bottom, "Superior e inferior") }, current.Borders));
 
         if (!b.Show(() =>
@@ -59,10 +61,11 @@ public static class CalcDialogs
         var v = (VAlign)valign.SelectedValue;
         var isWrap = wrap.IsChecked == true;
         var border = (Borders)borders.SelectedValue;
+        var isLocked = locked.IsChecked == true;
         return s => s with
         {
             NumberFormat = format, FontFamily = family, FontSize = fontSize, Bold = isBold, Italic = isItalic,
-            FontColor = color, Fill = fillColor, HAlign = h, VAlign = v, Wrap = isWrap, Borders = border,
+            FontColor = color, Fill = fillColor, HAlign = h, VAlign = v, Wrap = isWrap, Borders = border, Locked = isLocked,
         };
     }
 
@@ -122,7 +125,8 @@ public static class CalcDialogs
         var kind = b.Row("Resaltar celdas cuyo valor:", Combo(new[]
         {
             (ConditionKind.GreaterThan, "es mayor que"), (ConditionKind.LessThan, "es menor que"), (ConditionKind.Between, "está entre"),
-            (ConditionKind.EqualTo, "es igual a"), (ConditionKind.TextContains, "contiene el texto"), (ConditionKind.Duplicate, "está duplicado"),
+            (ConditionKind.GreaterOrEqual, "es mayor o igual que"), (ConditionKind.LessOrEqual, "es menor o igual que"), (ConditionKind.NotBetween, "no está entre"),
+            (ConditionKind.EqualTo, "es igual a"), (ConditionKind.NotEqualTo, "no es igual a"), (ConditionKind.TextContains, "contiene el texto"), (ConditionKind.Duplicate, "está duplicado"),
             (ConditionKind.ColorScale, "escala de color (rojo → verde)"),
         }, ConditionKind.GreaterThan));
         var value1 = b.Row("Valor:", Box("0"));
@@ -134,7 +138,7 @@ public static class CalcDialogs
             {
                 var k = (ConditionKind)kind.SelectedValue;
                 if (k is ConditionKind.TextContains or ConditionKind.Duplicate or ConditionKind.ColorScale) return true;
-                if (Number(value1) is null || (k == ConditionKind.Between && Number(value2) is null)) { Error(b.Window, "Escriba un número válido."); return false; }
+                if (Number(value1) is null || (k is ConditionKind.Between or ConditionKind.NotBetween && Number(value2) is null)) { Error(b.Window, "Escriba un número válido."); return false; }
                 return true;
             })) return null;
         var kk = (ConditionKind)kind.SelectedValue;
@@ -152,19 +156,139 @@ public static class CalcDialogs
             (ValidationKind.Decimal, "Decimal"), (ValidationKind.Date, "Fecha"), (ValidationKind.TextLength, "Longitud del texto"),
         }, current?.Kind ?? ValidationKind.List));
         var list = b.Row("Opciones de la lista:", Box(current?.ListSource ?? "Pendiente,Pagado,Anulado"));
-        var min = b.Row("Mínimo:", Box(current is null || current.Min == double.MinValue ? "" : Fmt(current.Min)));
-        var max = b.Row("Máximo:", Box(current is null || current.Max == double.MaxValue ? "" : Fmt(current.Max)));
-        var message = b.Row("Mensaje de error:", Box(current?.ErrorMessage ?? "El valor no es válido para esta celda."));
-        b.Note("Lista: separe las opciones con comas, o use un rango como =H1:H10. Fechas: escríbalas como dd/mm/aaaa.");
-        if (!b.Show()) return null;
-        var k = (ValidationKind)kind.SelectedValue;
-        double Parse(TextBox box, double fallback)
+        var op = b.Row("Condición:", Combo(new[]
         {
-            if (box.Text.Trim().Length == 0) return fallback;
-            if (k == ValidationKind.Date && InputParser.TryParseDate(box.Text, out var serial, out _)) return serial;
-            return Number(box) ?? fallback;
+            (ValidationOperator.Between, "entre (mínimo y máximo)"), (ValidationOperator.NotBetween, "no entre"), (ValidationOperator.Equal, "igual a"),
+            (ValidationOperator.NotEqual, "distinto de"), (ValidationOperator.GreaterThan, "mayor que"), (ValidationOperator.LessThan, "menor que"),
+            (ValidationOperator.GreaterOrEqual, "mayor o igual que"), (ValidationOperator.LessOrEqual, "menor o igual que"),
+        }, current?.Operator ?? ValidationOperator.Between));
+        string Shown(double v, string? formula, double none) => formula is not null ? "=" + formula
+            : v == none ? "" : current!.Kind == ValidationKind.Date ? NumberFormatter.Format(v, "dd/mm/yyyy").Text : v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        var min = b.Row("Valor o mínimo:", Box(current is null ? "" : Shown(current.Min, current.MinFormula, double.MinValue)));
+        var max = b.Row("Máximo:", Box(current is null ? "" : Shown(current.Max, current.MaxFormula, double.MaxValue)));
+        void SyncOperator() => max.IsEnabled = op.SelectedValue is ValidationOperator.Between or ValidationOperator.NotBetween;
+        op.SelectionChanged += (_, _) => SyncOperator();
+        SyncOperator();
+        var message = b.Row("Mensaje de error:", Box(current?.ErrorMessage ?? "El valor no es válido para esta celda."));
+        b.Note("Lista: separe las opciones con comas, o use un rango como =H1:H10. Fechas: escríbalas como dd/mm/aaaa. Un límite puede ser una fórmula (=B1).");
+        // Un límite es un número, una fecha o una fórmula; vacío = sin límite.
+        (double Value, string? Formula)? Limit(TextBox box, double none)
+        {
+            var text = box.Text.Trim();
+            if (text.Length == 0) return (none, null);
+            if (text.StartsWith('=')) return FormulaParser.TryParse(text, out var node, out _) ? (none, FormulaPrinter.PrintForFile(node!)) : null;
+            if ((ValidationKind)kind.SelectedValue == ValidationKind.Date && InputParser.TryParseDate(text, out var serial, out _)) return (serial, null);
+            return Number(box) is { } n ? (n, null) : null;
         }
-        return new DataValidation(range, k, list.Text.Trim(), Parse(min, double.MinValue), Parse(max, double.MaxValue), message.Text);
+        bool TwoValues() => op.SelectedValue is ValidationOperator.Between or ValidationOperator.NotBetween;
+        if (!b.Show(() =>
+            {
+                if ((ValidationKind)kind.SelectedValue is (ValidationKind)(-1) or ValidationKind.List) return true;
+                if (Limit(min, double.MinValue) is not { } first || (TwoValues() && Limit(max, double.MaxValue) is null)) { Error(b.Window, "Escriba un número, una fecha o una fórmula que empiece por «=»."); return false; }
+                if (!TwoValues() && first is (double.MinValue, null)) { Error(b.Window, "Escriba el valor de la condición."); return false; }
+                return true;
+            })) return null;
+        var k = (ValidationKind)kind.SelectedValue;
+        if (k is (ValidationKind)(-1) or ValidationKind.List) return new DataValidation(range, k, list.Text.Trim(), ErrorMessage: message.Text);
+        var (low, lowFormula) = Limit(min, double.MinValue)!.Value;
+        var (high, highFormula) = TwoValues() ? Limit(max, double.MaxValue)!.Value : (double.MaxValue, null);
+        return new DataValidation(range, k, "", low, high, message.Text, (ValidationOperator)op.SelectedValue, lowFormula, highFormula);
+    }
+
+    /// <summary>Administrador de nombres: crea, cambia o elimina nombres definidos. Devuelve la lista nueva, o null.</summary>
+    public static List<NamedRange>? Names(Window? owner, Workbook wb, Worksheet sheet, RangeRef selection)
+    {
+        var names = wb.Names.ToList();
+        var b = new DialogBuilder(owner, "Administrador de nombres", 560, 120);
+        var list = b.Full(new ListBox { Height = 170 });
+        var name = b.Row("Nombre:", Box());
+        var refers = b.Row("Se refiere a:", Box());
+        string Describe(NamedRange n) => $"{n.Name}   =   {FormulaPrinter.Print(n.Formula, true)}" + (n.Sheet is null ? "" : $"   (sólo en «{n.Sheet}»)");
+        void Reload()
+        {
+            list.ItemsSource = names.Select(Describe).ToList();
+            name.Text = "";
+            var g = selection;
+            refers.Text = "=" + FormulaPrinter.SheetPrefix(sheet.Name) + $"${CellRef.ColumnName(g.Col1)}${g.Row1 + 1}" + (g.IsSingleCell ? "" : $":${CellRef.ColumnName(g.Col2)}${g.Row2 + 1}");
+        }
+        list.SelectionChanged += (_, _) =>
+        {
+            if (list.SelectedIndex < 0) return;
+            name.Text = names[list.SelectedIndex].Name;
+            refers.Text = "=" + FormulaPrinter.Print(names[list.SelectedIndex].Formula, true);
+        };
+        bool Save()
+        {
+            var text = name.Text.Trim();
+            if (!FormulaParser.IsValidName(text)) { Error(b.Window, "El nombre debe empezar por una letra, sin espacios, y no puede parecerse a una celda (como A1)."); return false; }
+            if (!FormulaParser.TryParse(refers.Text, out var node, out var error)) { Error(b.Window, "No es una referencia o fórmula válida: " + error); return false; }
+            var index = list.SelectedIndex >= 0 ? list.SelectedIndex : names.FindIndex(n => n.Sheet is null && string.Equals(n.Name, text, StringComparison.OrdinalIgnoreCase));
+            var item = new NamedRange(text, node!, index >= 0 ? names[index].Sheet : null);
+            if (names.Where((_, i) => i != index).Any(n => n.Sheet == item.Sheet && string.Equals(n.Name, text, StringComparison.OrdinalIgnoreCase))) { Error(b.Window, "Ya existe ese nombre."); return false; }
+            if (index >= 0) names[index] = item;
+            else names.Add(item);
+            return true;
+        }
+        var buttons = b.Full(new WrapPanel());
+        void Button(string text, Action action)
+        {
+            var button = new Button { Content = text, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 6) };
+            button.Click += (_, _) => action();
+            buttons.Children.Add(button);
+        }
+        Button("Guardar nombre", () => { if (Save()) Reload(); });
+        Button("Eliminar", () => { if (list.SelectedIndex >= 0) { names.RemoveAt(list.SelectedIndex); Reload(); } });
+        b.Note("Use el nombre en las fórmulas, por ejemplo =SUMA(Ventas). También puede escribirlo en el cuadro de nombres para ir a esas celdas.");
+        Reload();
+        return b.Show(() => name.Text.Trim().Length == 0 || Save()) ? names : null;
+    }
+
+    public static (CellRef Target, double Goal, CellRef Changing)? GoalSeek(Window? owner, CellRef active)
+    {
+        var b = new DialogBuilder(owner, "Buscar objetivo", 420);
+        var target = b.Row("Definir la celda:", Box(active.ToString()));
+        var goal = b.Row("Con el valor:", Box("0"));
+        var changing = b.Row("Para cambiar la celda:", Box());
+        b.Note("Busca el valor de una celda con el que una fórmula da el resultado deseado. Por ejemplo, el precio con el que el total es 50,000.");
+        if (!b.Show(() =>
+            {
+                if (!CellRef.TryParse(target.Text.Trim(), out _) || !CellRef.TryParse(changing.Text.Trim(), out _)) { Error(b.Window, "Escriba referencias de celda, por ejemplo B5."); return false; }
+                if (Number(goal) is null) { Error(b.Window, "Escriba el valor buscado como número."); return false; }
+                return true;
+            }, "Buscar")) return null;
+        return (CellRef.Parse(target.Text.Trim()), Number(goal)!.Value, CellRef.Parse(changing.Text.Trim()));
+    }
+
+    public static (RangeRef Data, CellRef At, SparklineKind Kind, string Color)? Sparkline(Window? owner, RangeRef selection)
+    {
+        var b = new DialogBuilder(owner, "Insertar minigráfico", 440);
+        var data = b.Row("Datos:", Box(selection.ToString()));
+        var at = b.Row("Colocar desde la celda:", Box(new CellRef(selection.Row1, Math.Min(CellRef.MaxCols - 1, selection.Col2 + 1)).ToString()));
+        var kind = b.Row("Tipo:", Combo(new[] { (SparklineKind.Line, "Línea"), (SparklineKind.Column, "Columnas"), (SparklineKind.WinLoss, "Ganancia o pérdida") }, SparklineKind.Line));
+        var color = b.Row("Color:", Combo(ColorItems(false), "#217346"));
+        b.Note("Con varias filas de datos se crea un minigráfico por fila.");
+        if (!b.Show(() =>
+            {
+                if (RangeRef.TryParse(data.Text.Trim(), out var r) && r.Count <= 100_000 && CellRef.TryParse(at.Text.Trim(), out var c) && c.Offset(r.Rows - 1, 0).IsValid) return true;
+                Error(b.Window, "Escriba un rango de datos (B2:F2) y una celda de destino (G2).");
+                return false;
+            }, "Insertar")) return null;
+        return (RangeRef.Parse(data.Text.Trim()), CellRef.Parse(at.Text.Trim()), (SparklineKind)kind.SelectedValue, color.SelectedValue as string ?? "#217346");
+    }
+
+    /// <summary>Pide una contraseña (oculta). Null = cancelado.</summary>
+    public static string? Password(Window? owner, string title, string note, bool confirm)
+    {
+        var b = new DialogBuilder(owner, title, 420, 150);
+        var first = b.Row("Contraseña:", new PasswordBox { Padding = new Thickness(4, 3, 4, 3) });
+        var second = confirm ? b.Row("Repetir:", new PasswordBox { Padding = new Thickness(4, 3, 4, 3) }) : null;
+        b.Note(note);
+        return b.Show(() =>
+        {
+            if (second is null || first.Password == second.Password) return true;
+            Error(b.Window, "Las contraseñas no coinciden.");
+            return false;
+        }) ? first.Password : null;
     }
 
     public static PivotDefinition? Pivot(Window? owner, Worksheet sheet, RangeRef region, Workbook wb)

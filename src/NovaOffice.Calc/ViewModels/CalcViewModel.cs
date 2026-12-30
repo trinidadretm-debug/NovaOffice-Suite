@@ -183,12 +183,21 @@ public sealed partial class CalcViewModel : ObservableObject
     /// Ejecuta un cambio registrándolo para deshacer. Con <paramref name="cells"/> se guardan sólo esas celdas;
     /// sin ellas, una copia del libro completo (cambios estructurales).
     /// </summary>
-    public void Change(string description, IEnumerable<CellRef>? cells, Action action)
+    /// <remarks>
+    /// Con la hoja protegida sólo se aceptan cambios en celdas desbloqueadas; <paramref name="wholeBook"/> marca los
+    /// cambios que no tocan el contenido de la hoja activa. Devuelve false si se rechazó.
+    /// </remarks>
+    public bool Change(string description, IEnumerable<CellRef>? cells, Action action, bool wholeBook = false)
     {
         var sheet = ActiveSheet;
-        if (cells is not null)
+        var list = cells?.ToList();
+        if (sheet.IsProtected && !wholeBook && (list is null || list.Any(c => !sheet.CanEdit(c))))
         {
-            var list = cells.ToList();
+            DialogBuilder.Info(Owner, "La hoja está protegida. Para cambiarla use Revisar › Desproteger hoja.", "NovaCalc");
+            return false;
+        }
+        if (list is not null)
+        {
             var before = RangeChange.Capture(sheet, list);
             action();
             var after = RangeChange.Capture(sheet, list);
@@ -201,6 +210,7 @@ public sealed partial class CalcViewModel : ObservableObject
             _document.Undo.Push(new WorkbookChange(description, Workbook, before, AfterUndo));
         }
         Refresh();
+        return true;
     }
 
     private void AfterUndo()
@@ -217,6 +227,8 @@ public sealed partial class CalcViewModel : ObservableObject
         OnSelectionChanged();
         OnPropertyChanged(nameof(HasFreeze));
         OnPropertyChanged(nameof(HasFilter));
+        OnPropertyChanged(nameof(IsSheetProtected));
+        OnPropertyChanged(nameof(ProtectLabel));
         OnPropertyChanged(nameof(ShowGridLines));
         ChartsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -275,7 +287,7 @@ public sealed partial class CalcViewModel : ObservableObject
         {
             added = new Worksheet(Workbook.NextSheetName());
             Workbook.Sheets.Insert(Workbook.Sheets.IndexOf(ActiveSheet) + 1, added);
-        });
+        }, wholeBook: true);
         SyncSheets();
         ActivateSheet(added!);
     }
@@ -287,7 +299,7 @@ public sealed partial class CalcViewModel : ObservableObject
         var name = DialogBuilder.Prompt(Owner, "Cambiar nombre de hoja", "Nombre:", sheet.Name);
         if (name is null || name == sheet.Name) return;
         if (Workbook.ValidateSheetName(name, sheet) is { } error) { DialogBuilder.Error(Owner, error); return; }
-        Change("Cambiar nombre de hoja", null, () => SheetOps.RenameSheet(Workbook, sheet, name.Trim()));
+        Change("Cambiar nombre de hoja", null, () => SheetOps.RenameSheet(Workbook, sheet, name.Trim()), wholeBook: true);
         SyncSheets();
     }
 
@@ -298,7 +310,7 @@ public sealed partial class CalcViewModel : ObservableObject
         if (Workbook.Sheets.Count == 1) { DialogBuilder.Info(Owner, "El libro debe tener al menos una hoja."); return; }
         if (!DialogBuilder.Confirm(Owner, $"¿Eliminar la hoja «{sheet.Name}»? Puede deshacerlo con Ctrl+Z.")) return;
         var index = Workbook.Sheets.IndexOf(sheet);
-        Change("Eliminar hoja", null, () => SheetOps.DeleteSheet(Workbook, sheet));
+        Change("Eliminar hoja", null, () => SheetOps.DeleteSheet(Workbook, sheet), wholeBook: true);
         SyncSheets();
         ActivateSheet(Workbook.Sheets[Math.Clamp(index - 1, 0, Workbook.Sheets.Count - 1)]);
     }
@@ -313,7 +325,7 @@ public sealed partial class CalcViewModel : ObservableObject
         {
             Workbook.Sheets.RemoveAt(index);
             Workbook.Sheets.Insert(target, ActiveSheet);
-        });
+        }, wholeBook: true);
         SyncSheets();
     }
 
@@ -329,7 +341,7 @@ public sealed partial class CalcViewModel : ObservableObject
             copy.Name = $"{ActiveSheet.Name} ({n})";
             Workbook.Sheets.Insert(Workbook.Sheets.IndexOf(ActiveSheet) + 1, copy);
             Workbook.Engine.RecalculateAll();
-        });
+        }, wholeBook: true);
         SyncSheets();
         ActivateSheet(copy!);
     }
@@ -341,15 +353,16 @@ public sealed partial class CalcViewModel : ObservableObject
     {
         if (SheetOps.ValidationAt(ActiveSheet, cell) is { } dv && !text.StartsWith('='))
         {
-            var parsed = InputParser.Parse(text, out _);
+            var parsed = ActiveSheet.Get(cell)?.Style.NumberFormat == "@" ? text : InputParser.Parse(text, out _);
             if (!SheetOps.IsValid(Workbook, ActiveSheet, dv, parsed)) return dv.ErrorMessage;
         }
-        string? error = null;
         var original = CalcEngine.EditText(ActiveSheet.Get(cell));
         if (original == text) return null;
-        Change("Escribir", new[] { cell }, () => error = Workbook.Engine.SetInput(ActiveSheet, cell, text));
-        if (error is not null) _document.Undo.Undo();
-        return error is null ? null : $"La fórmula tiene un error: {error}";
+        // Se comprueba antes de cambiar nada: un error no deja rastro en deshacer y rehacer.
+        if (text.StartsWith('=') && text.Length > 1 && Workbook.Engine.CheckFormula(ActiveSheet, text, out _) is { } error)
+            return $"La fórmula tiene un error: {error}";
+        Change("Escribir", new[] { cell }, () => Workbook.Engine.SetInput(ActiveSheet, cell, text));
+        return null;
     }
 
     [RelayCommand]
@@ -423,7 +436,14 @@ public sealed partial class CalcViewModel : ObservableObject
             var clip = _clip;
             var target = Grid.Selection.IsSingleCell ? new RangeRef(Grid.Active.Row, Grid.Active.Col, Grid.Active.Row + clip.Rows - 1, Grid.Active.Col + clip.Cols - 1) : Grid.Selection;
             RangeRef pasted = target;
-            Change("Pegar", null, () => pasted = SheetOps.Paste(Workbook, ActiveSheet, clip, target, pasteMode, _clipSheet));
+            if (clip.Cut && _clipSheet is { IsProtected: true } from && clip.Source.Cells().Any(c => !from.CanEdit(c)))
+            {
+                DialogBuilder.Info(Owner, "La hoja de donde cortó está protegida: use Copiar.", "NovaCalc");
+                return;
+            }
+            var area = new RangeRef(target.Row1, target.Col1, Math.Max(target.Row2, target.Row1 + clip.Rows - 1), Math.Max(target.Col2, target.Col1 + clip.Cols - 1));
+            var allowed = ActiveSheet.IsProtected && area.Count <= 1_000_000 && area.Cells().All(ActiveSheet.CanEdit);
+            if (!Change("Pegar", null, () => pasted = SheetOps.Paste(Workbook, ActiveSheet, clip, target, pasteMode, _clipSheet), wholeBook: allowed)) return;
             if (clip.Cut) { _clip = null; Grid.CopySource = null; }
             Grid.Select(pasted, pasted.TopLeft);
             return;
@@ -735,8 +755,10 @@ public sealed partial class CalcViewModel : ObservableObject
         {
             Change("Quitar filtro", null, () =>
             {
+                ActiveSheet.Filter.HiddenValues.Clear();
+                SheetOps.ApplyFilter(ActiveSheet);
                 ActiveSheet.Filter = null;
-                ActiveSheet.HiddenRows.Clear();
+                Workbook.Engine.RecalculateAll();
             });
             return;
         }
@@ -752,7 +774,7 @@ public sealed partial class CalcViewModel : ObservableObject
         {
             if (hidden.Count == 0) ActiveSheet.Filter.HiddenValues.Remove(col);
             else ActiveSheet.Filter.HiddenValues[col] = hidden;
-            SheetOps.ApplyFilter(ActiveSheet);
+            SheetOps.ApplyFilter(ActiveSheet, Workbook);
         });
     }
 
@@ -808,7 +830,7 @@ public sealed partial class CalcViewModel : ObservableObject
                 ? Path.GetFileNameWithoutExtension(dialog.FileName) : Workbook.NextSheetName();
             Workbook.Sheets.Add(sheet);
             Workbook.Engine.RecalculateAll();
-        });
+        }, wholeBook: true);
         SyncSheets();
         ActivateSheet(sheet!);
     }
@@ -833,7 +855,7 @@ public sealed partial class CalcViewModel : ObservableObject
         if (!LooksLikeHeader(ActiveSheet, region) && region.Rows < 2) { DialogBuilder.Info(Owner, "Seleccione una tabla con encabezados (por ejemplo Mes, Zona, Ventas)."); return; }
         if (CalcDialogs.Pivot(Owner, ActiveSheet, region, Workbook) is not { } def) return;
         Worksheet? target = null;
-        Change("Tabla dinámica", null, () => target = SheetOps.BuildPivot(Workbook, def));
+        Change("Tabla dinámica", null, () => target = SheetOps.BuildPivot(Workbook, def), wholeBook: true);
         SyncSheets();
         ActivateSheet(target!);
     }
@@ -842,11 +864,139 @@ public sealed partial class CalcViewModel : ObservableObject
     private void RefreshPivots()
     {
         if (Workbook.Pivots.Count == 0) { DialogBuilder.Info(Owner, "El libro no tiene tablas dinámicas."); return; }
+        var missing = Workbook.Pivots.Where(p => Workbook.FindSheet(p.SourceSheet) is null).Select(p => p.TargetSheet).ToList();
         Change("Actualizar tablas dinámicas", null, () =>
         {
-            foreach (var p in Workbook.Pivots.ToList()) SheetOps.BuildPivot(Workbook, p);
+            foreach (var p in Workbook.Pivots.Where(p => !missing.Contains(p.TargetSheet)).ToList()) SheetOps.BuildPivot(Workbook, p);
+        }, wholeBook: true);
+        if (missing.Count > 0) DialogBuilder.Info(Owner, "No se actualizó, porque su hoja de origen ya no existe: " + string.Join(", ", missing) + ".", "NovaCalc");
+    }
+
+    // ─────────────────────────────── Nombres, objetivo y protección ───────────────────────────────
+
+    [RelayCommand]
+    private void Names()
+    {
+        if (CalcDialogs.Names(Owner, Workbook, ActiveSheet, ClampToUsed(Grid.Selection)) is not { } names) return;
+        Change("Nombres definidos", null, () =>
+        {
+            Workbook.Names.Clear();
+            Workbook.Names.AddRange(names);
+            Workbook.Engine.RecalculateAll();
+        }, wholeBook: true);
+    }
+
+    /// <summary>Va a las celdas de un nombre definido. Devuelve false si no existe o no es un rango.</summary>
+    public bool GoToName(string name)
+    {
+        var (sheetName, range) = Workbook.FindName(name, ActiveSheet)?.Formula switch
+        {
+            RangeNode g => (g.Sheet, (RangeRef?)g.Range),
+            RefNode r => (r.Sheet, RangeRef.Single(r.Cell)),
+            _ => (null, null),
+        };
+        if (range is not { } target || Workbook.Engine.ResolveSheet(ActiveSheet, sheetName) is not { } sheet) return false;
+        if (sheet != ActiveSheet) ActivateSheet(sheet);
+        Grid.Select(target, target.TopLeft);
+        return true;
+    }
+
+    [RelayCommand]
+    private void GoalSeek()
+    {
+        if (CalcDialogs.GoalSeek(Owner, Grid.Active) is not var (target, goal, changing)) return;
+        if (ActiveSheet.Get(target)?.HasFormula != true) { DialogBuilder.Info(Owner, $"La celda {target} debe tener una fórmula.", "Buscar objetivo"); return; }
+        if (ActiveSheet.Get(changing)?.HasFormula == true) { DialogBuilder.Info(Owner, $"La celda {changing} debe tener un valor, no una fórmula.", "Buscar objetivo"); return; }
+        double? found = null;
+        if (!Change("Buscar objetivo", new[] { changing }, () => found = SheetOps.GoalSeek(Workbook, ActiveSheet, target, goal, changing))) return;
+        if (found is null) _document.Undo.Undo();
+        DialogBuilder.Info(Owner, found is { } x
+            ? $"Encontrado: con {changing} = {V.FormatGeneral(x)}, {target} da {SheetOps.DisplayText(ActiveSheet, target)}."
+            : $"No se encontró un valor de {changing} con el que {target} dé {V.FormatGeneral(goal)}.", "Buscar objetivo");
+    }
+
+    public bool IsSheetProtected => ActiveSheet.IsProtected;
+    public string ProtectLabel => ActiveSheet.IsProtected ? "Desproteger\nhoja" : "Proteger\nhoja";
+
+    [RelayCommand]
+    private void ProtectSheet()
+    {
+        if (ActiveSheet.Protection is { } protection)
+        {
+            if (SheetPassword.HasPassword(protection))
+            {
+                var typed = CalcDialogs.Password(Owner, "Desproteger hoja", "Escriba la contraseña con la que se protegió la hoja.", confirm: false);
+                if (typed is null) return;
+                if (!SheetPassword.Verify(protection, typed)) { DialogBuilder.Error(Owner, "La contraseña no es correcta.", "NovaCalc"); return; }
+            }
+            Change("Desproteger hoja", null, () => ActiveSheet.Protection = null, wholeBook: true);
+            return;
+        }
+        var password = CalcDialogs.Password(Owner, "Proteger hoja",
+            "Evita cambios por descuido en las celdas bloqueadas; no cifra el contenido. Déjela vacía para proteger sin contraseña. " +
+            "Para permitir cambios en algunas celdas, desmarque antes «Bloqueada» en Formato de celdas (Ctrl+1).", confirm: true);
+        if (password is null) return;
+        Change("Proteger hoja", null, () => ActiveSheet.Protection = SheetPassword.Create(password), wholeBook: true);
+    }
+
+    [RelayCommand]
+    private void PrintArea(string what)
+    {
+        var area = ClampToUsed(Grid.Selection);
+        Change("Área de impresión", null, () => ActiveSheet.PrintArea = what == "set" ? area : null);
+        if (what == "set") DialogBuilder.Info(Owner, $"Sólo se imprimirá {area}.", "NovaCalc");
+    }
+
+    [RelayCommand]
+    private void Sparkline(string? what)
+    {
+        var selection = ClampToUsed(Grid.Selection);
+        if (what == "clear")
+        {
+            Change("Borrar minigráficos", null, () => ActiveSheet.Sparklines.RemoveAll(k => selection.Contains(k.Cell)));
+            return;
+        }
+        if (CalcDialogs.Sparkline(Owner, selection) is not var (data, at, kind, color)) return;
+        Change("Insertar minigráfico", null, () =>
+        {
+            for (var i = 0; i < data.Rows; i++)
+            {
+                var cell = at.Offset(i, 0);
+                ActiveSheet.Sparklines.RemoveAll(k => k.Cell == cell);
+                ActiveSheet.Sparklines.Add(new Sparkline(cell, new RangeRef(data.Row1 + i, data.Col1, data.Row1 + i, data.Col2), kind, color));
+            }
         });
     }
+
+    [RelayCommand]
+    private void InsertPicture()
+    {
+        var dialog = new OpenFileDialog { Filter = "Imágenes|*.png;*.jpg;*.jpeg;*.gif;*.bmp", Title = "Insertar imagen" };
+        if (dialog.ShowDialog(Owner) != true) return;
+        try
+        {
+            var bytes = File.ReadAllBytes(dialog.FileName);
+            var image = SheetGrid.LoadImage(bytes) ?? throw new NotSupportedException();
+            var scale = Math.Min(1, 480 / Math.Max(image.Width, image.Height));
+            var type = Path.GetExtension(dialog.FileName).ToLowerInvariant() switch { ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", _ => "image/jpeg" };
+            double left = 0, top = 0;
+            for (var c = 0; c < Grid.Active.Col; c++) left += ActiveSheet.ColumnWidth(c);
+            for (var r = 0; r < Grid.Active.Row; r++) top += ActiveSheet.RowHeight(r);
+            Change("Insertar imagen", null, () => ActiveSheet.Pictures.Add(new SheetPicture(bytes, type, left, top, image.Width * scale, image.Height * scale, Path.GetFileNameWithoutExtension(dialog.FileName))));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            DialogBuilder.Error(Owner, "No se pudo abrir la imagen. " + (ex is NotSupportedException ? "El formato no se reconoce." : ex.Message), "NovaCalc");
+        }
+    }
+
+    public void ReplacePicture(SheetPicture picture, SheetPicture? replacement) => Change(replacement is null ? "Eliminar imagen" : "Mover imagen", null, () =>
+    {
+        var index = ActiveSheet.Pictures.IndexOf(picture);
+        if (index < 0) return;
+        if (replacement is null) ActiveSheet.Pictures.RemoveAt(index);
+        else ActiveSheet.Pictures[index] = replacement;
+    });
 
     // ─────────────────────────────── Buscar ───────────────────────────────
 

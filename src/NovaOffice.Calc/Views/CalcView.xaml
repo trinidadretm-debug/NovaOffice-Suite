@@ -329,6 +329,20 @@
                                 </Button>
                             </StackPanel>
                         </HeaderedContentControl>
+                        <HeaderedContentControl Header="Minigráficos e imágenes" Style="{StaticResource R.Group}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Content="Minigráfico" ui:RibbonProps.OpensMenu="True">
+                                    <Button.Tag><Path Data="M1,11L4,6L8,9L12,3L15,6" Width="16" Height="16" Stroke="#217346" StrokeThickness="1.5"/></Button.Tag>
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Insertar…" Command="{Binding SparklineCommand}" CommandParameter="add"/>
+                                            <MenuItem Header="Borrar los de la selección" Command="{Binding SparklineCommand}" CommandParameter="clear"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xEB9F;" Content="Imagen" Command="{Binding InsertPictureCommand}"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
                         <HeaderedContentControl Header="Funciones" Style="{StaticResource R.Group}">
                             <Button Style="{StaticResource R.Large}" Content="Insertar&#x0a;función" Command="{Binding InsertFunctionCommand}">
                                 <Button.Tag><TextBlock Text="fx" FontSize="15" FontStyle="Italic" FontWeight="SemiBold"/></Button.Tag>
@@ -365,6 +379,9 @@
                                 <Button Style="{StaticResource R.Small}" Tag="&#xE72C;" Content="Calcular ahora" Command="{Binding RecalculateCommand}"/>
                             </StackPanel>
                         </HeaderedContentControl>
+                        <HeaderedContentControl Header="Nombres definidos" Style="{StaticResource R.Group}">
+                            <Button Style="{StaticResource R.Large}" Tag="&#xE8EC;" Content="Administrar&#x0a;nombres" Command="{Binding NamesCommand}" ToolTip="Poner nombre a celdas o valores para usarlo en las fórmulas"/>
+                        </HeaderedContentControl>
                     </StackPanel>
                 </TabItem>
 
@@ -392,6 +409,7 @@
                                 <Button Style="{StaticResource R.Large}" Tag="&#xE73E;" Content="Validación&#x0a;de datos" Command="{Binding DataValidationCommand}"/>
                                 <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Table}" Content="Tabla&#x0a;dinámica" Command="{Binding PivotCommand}"/>
                                 <Button Style="{StaticResource R.Large}" Tag="&#xE72C;" Content="Actualizar&#x0a;dinámicas" Command="{Binding RefreshPivotsCommand}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE721;" Content="Buscar&#x0a;objetivo" Command="{Binding GoalSeekCommand}" ToolTip="Hallar el valor con el que una fórmula da el resultado deseado"/>
                             </StackPanel>
                         </HeaderedContentControl>
                     </StackPanel>
@@ -404,6 +422,9 @@
                             <Button Style="{StaticResource R.Large}" Content="Ortografía" Command="{Binding SpellCheckCommand}" ToolTip="Revisar el texto de las celdas de la hoja">
                                 <Button.Tag><TextBlock Text="ABC✓" FontSize="11" FontWeight="SemiBold"/></Button.Tag>
                             </Button>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Header="Proteger" Style="{StaticResource R.Group}">
+                            <Button Style="{StaticResource R.Large}" Tag="&#xE72E;" Content="{Binding ProtectLabel}" Command="{Binding ProtectSheetCommand}" ui:RibbonProps.IsActive="{Binding IsSheetProtected}" ToolTip="Impedir cambios en las celdas bloqueadas de la hoja"/>
                         </HeaderedContentControl>
                     </StackPanel>
                 </TabItem>
@@ -444,6 +465,14 @@
                             <StackPanel Orientation="Horizontal">
                                 <Button Style="{StaticResource R.Large}" Tag="&#xE8FF;" Content="Vista&#x0a;previa" Command="{Binding PrintPreviewCommand}"/>
                                 <Button Style="{StaticResource R.Large}" Tag="&#xE749;" Content="Imprimir" Command="{Binding PrintCommand}" ToolTip="Ctrl+P"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE7A8;" Content="Área de&#x0a;impresión" ui:RibbonProps.OpensMenu="True">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Usar la selección" Command="{Binding PrintAreaCommand}" CommandParameter="set"/>
+                                            <MenuItem Header="Borrar (imprimir toda la hoja)" Command="{Binding PrintAreaCommand}" CommandParameter="clear"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
                             </StackPanel>
                         </HeaderedContentControl>
                     </StackPanel>

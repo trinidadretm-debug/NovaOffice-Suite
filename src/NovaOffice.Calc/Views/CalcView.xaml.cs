@@ -407,7 +407,8 @@ public partial class CalcView : UserControl
             Sheet.Select(range, range.TopLeft);
             Sheet.Focus();
         }
-        else DialogBuilder.Error(Window.GetWindow(this), "Escriba una referencia válida, por ejemplo B5 o A1:C20.", "NovaCalc");
+        else if (ViewModel.GoToName(NameBoxInput.Text.Trim())) Sheet.Focus();
+        else DialogBuilder.Error(Window.GetWindow(this), "Escriba una referencia (B5 o A1:C20) o un nombre definido.", "NovaCalc");
         e.Handled = true;
     }
 
@@ -539,6 +540,16 @@ public partial class CalcView : UserControl
     {
         ChartLayer.Children.Clear();
         var sheet = ViewModel.ActiveSheet;
+        foreach (var picture in sheet.Pictures)
+        {
+            var host = BuildPictureHost(picture);
+            var p = Sheet.SheetToScreen(picture.Left, picture.Top);
+            Canvas.SetLeft(host, p.X);
+            Canvas.SetTop(host, p.Y);
+            host.Width = picture.Width * Sheet.Zoom;
+            host.Height = picture.Height * Sheet.Zoom;
+            ChartLayer.Children.Add(host);
+        }
         foreach (var chart in sheet.Charts)
         {
             var host = BuildChartHost(chart, sheet);
@@ -549,6 +560,52 @@ public partial class CalcView : UserControl
             host.Height = chart.Height * Sheet.Zoom;
             ChartLayer.Children.Add(host);
         }
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], object> _images = new();
+
+    /// <summary>Imagen de la hoja: se arrastra para moverla; el menú contextual cambia el tamaño o la elimina.</summary>
+    private FrameworkElement BuildPictureHost(SheetPicture picture)
+    {
+        var source = _images.GetValue(picture.Bytes, b => (object?)SheetGrid.LoadImage(b) ?? DBNull.Value) as ImageSource;
+        FrameworkElement root = source is not null
+            ? new Image { Source = source, Stretch = Stretch.Fill, Cursor = Cursors.SizeAll }
+            : new Border
+            {
+                BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Background = Brushes.WhiteSmoke, Cursor = Cursors.SizeAll,
+                Child = new TextBlock { Text = picture.Name + "\n(imagen que Windows no puede mostrar; se conserva al guardar)", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4), Foreground = Brushes.DimGray },
+            };
+        System.Windows.Automation.AutomationProperties.SetName(root, picture.Name);
+        Point start = default;
+        root.MouseLeftButtonDown += (_, e) => { start = e.GetPosition(ChartLayer); root.CaptureMouse(); e.Handled = true; };
+        root.MouseMove += (_, e) =>
+        {
+            if (!root.IsMouseCaptured) return;
+            var delta = e.GetPosition(ChartLayer) - start;
+            var p = Sheet.SheetToScreen(Math.Max(0, picture.Left + delta.X / Sheet.Zoom), Math.Max(0, picture.Top + delta.Y / Sheet.Zoom));
+            Canvas.SetLeft(root, p.X);
+            Canvas.SetTop(root, p.Y);
+        };
+        root.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!root.IsMouseCaptured) return;
+            root.ReleaseMouseCapture();
+            var delta = (e.GetPosition(ChartLayer) - start) / Sheet.Zoom;
+            if (delta.Length >= 1) ViewModel.ReplacePicture(picture, picture with { Left = Math.Max(0, picture.Left + delta.X), Top = Math.Max(0, picture.Top + delta.Y) });
+        };
+        var menu = new ContextMenu();
+        foreach (var (label, factor) in new[] { ("Agrandar", 1.25), ("Reducir", 0.8) })
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += (_, _) => ViewModel.ReplacePicture(picture, picture with { Width = Math.Clamp(picture.Width * factor, 8, 4000), Height = Math.Clamp(picture.Height * factor, 8, 4000) });
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var delete = new MenuItem { Header = "Eliminar imagen" };
+        delete.Click += (_, _) => ViewModel.ReplacePicture(picture, null);
+        menu.Items.Add(delete);
+        root.ContextMenu = menu;
+        return root;
     }
 
     private FrameworkElement BuildChartHost(ChartModel chart, Worksheet sheet)

@@ -423,6 +423,9 @@ public sealed class SheetGrid : FrameworkElement
             }
         }
 
+        foreach (var spark in sheet.Sparklines)
+            if (visible.Contains(spark.Cell) && _rows.Size(spark.Cell.Row) > 0) DrawSparkline(dc, Workbook, sheet, spark, CellRect(spark.Cell));
+
         // 5) Bordes
         for (var r = r1; r <= r2; r++)
         for (var c = c1; c <= c2; c++)
@@ -451,6 +454,65 @@ public sealed class SheetGrid : FrameworkElement
             }
         }
         dc.Pop();
+    }
+
+    /// <summary>Dibuja un minigráfico (línea, columnas o ganancia/pérdida) dentro de su celda.</summary>
+    internal static void DrawSparkline(DrawingContext dc, Workbook? workbook, Worksheet sheet, Sparkline spark, Rect cell)
+    {
+        var source = spark.DataSheet is null ? sheet : workbook?.FindSheet(spark.DataSheet);
+        if (source is null || spark.Data.Count > 100_000 || cell.Width < 6 || cell.Height < 6) return;
+        var values = spark.Data.Cells().Select(c => source.ValueAt(c) as double?).ToList();
+        var numbers = values.OfType<double>().ToList();
+        if (numbers.Count == 0) return;
+        var area = new Rect(cell.Left + 3, cell.Top + 3, cell.Width - 6, cell.Height - 6);
+        var brush = BrushFor(spark.Color);
+        if (spark.Kind == SparklineKind.Line)
+        {
+            double min = numbers.Min(), max = numbers.Max();
+            var pen = new Pen(brush, 1.5) { LineJoin = PenLineJoin.Round };
+            Point? previous = null;
+            for (var i = 0; i < values.Count; i++)
+            {
+                if (values[i] is not { } v) { previous = null; continue; }
+                var point = new Point(area.Left + (values.Count == 1 ? 0.5 : i / (double)(values.Count - 1)) * area.Width,
+                    max == min ? area.Top + area.Height / 2 : area.Bottom - (v - min) / (max - min) * area.Height);
+                if (previous is { } from) dc.DrawLine(pen, from, point);
+                else if (i + 1 >= values.Count || values[i + 1] is null) dc.DrawEllipse(brush, null, point, 1.5, 1.5);
+                previous = point;
+            }
+            return;
+        }
+        var winLoss = spark.Kind == SparklineKind.WinLoss;
+        double Level(double v) => winLoss ? Math.Sign(v) : v;
+        double low = Math.Min(0, numbers.Min(Level)), high = Math.Max(0, numbers.Max(Level));
+        if (high == low) return;
+        var zero = area.Bottom - (0 - low) / (high - low) * area.Height;
+        var step = area.Width / values.Count;
+        for (var i = 0; i < values.Count; i++)
+        {
+            if (values[i] is not { } v || v == 0) continue;
+            var y = area.Bottom - (Level(v) - low) / (high - low) * area.Height;
+            dc.DrawRectangle(v < 0 ? BrushFor("#C00000") : brush, null, new Rect(area.Left + i * step + step * 0.1, Math.Min(y, zero), Math.Max(0.5, step * 0.8), Math.Max(0.5, Math.Abs(zero - y))));
+        }
+    }
+
+    /// <summary>Imagen de los bytes de un archivo; null si Windows no la sabe dibujar.</summary>
+    internal static System.Windows.Media.Imaging.BitmapSource? LoadImage(byte[] bytes)
+    {
+        try
+        {
+            var image = new System.Windows.Media.Imaging.BitmapImage();
+            image.BeginInit();
+            image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            image.StreamSource = new MemoryStream(bytes);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or IOException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or OverflowException)
+        {
+            return null;
+        }
     }
 
     private static bool IsEmpty(Worksheet sheet, CellRef c) => sheet.Get(c) is not { Value: not null } && sheet.MergeAt(c) is null;

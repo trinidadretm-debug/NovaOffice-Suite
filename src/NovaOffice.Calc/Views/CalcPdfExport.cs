@@ -21,7 +21,7 @@ public static class CalcPdfExport
         foreach (var sheet in sheets)
         {
             if (area is null && sheet.UsedRange is null && sheet.Charts.Count == 0 && sheets.Count > 1) continue;
-            var paginator = new SheetPaginator(sheet, new CalcPrintOptions(options.CalcLandscape, true, true, false, area, options.CalcFitToPage), Path.GetFileNameWithoutExtension(title));
+            var paginator = new SheetPaginator(sheet, new CalcPrintOptions(options.CalcLandscape, true, true, false, area, options.CalcFitToPage), Path.GetFileNameWithoutExtension(title), workbook);
             var first = true;
             for (var p = 0; p < paginator.PageCount; p++)
             {

@@ -56,11 +56,13 @@ internal sealed class RangeChange : IUndoableAction
 internal sealed class WorkbookChange : IUndoableAction
 {
     private readonly Workbook _wb;
-    private readonly (List<(Worksheet Instance, Worksheet Copy)> Sheets, List<PivotDefinition> Pivots) _before;
-    private readonly (List<(Worksheet Instance, Worksheet Copy)> Sheets, List<PivotDefinition> Pivots) _after;
+    internal sealed record State(List<(Worksheet Instance, Worksheet Copy)> Sheets, List<PivotDefinition> Pivots, List<NamedRange> Names);
+
+    private readonly State _before;
+    private readonly State _after;
     private readonly Action _refresh;
 
-    public WorkbookChange(string description, Workbook wb, (List<(Worksheet, Worksheet)>, List<PivotDefinition>) before, Action refresh)
+    public WorkbookChange(string description, Workbook wb, State before, Action refresh)
     {
         Description = description;
         _wb = wb;
@@ -73,10 +75,10 @@ internal sealed class WorkbookChange : IUndoableAction
     public void Undo() => Apply(_before);
     public void Redo() => Apply(_after);
 
-    public static (List<(Worksheet, Worksheet)>, List<PivotDefinition>) Capture(Workbook wb) =>
-        (wb.Sheets.Select(s => (s, s.Clone())).ToList(), wb.Pivots.ToList());
+    public static State Capture(Workbook wb) =>
+        new(wb.Sheets.Select(s => (s, s.Clone())).ToList(), wb.Pivots.ToList(), wb.Names.ToList());
 
-    private void Apply((List<(Worksheet Instance, Worksheet Copy)> Sheets, List<PivotDefinition> Pivots) state)
+    private void Apply(State state)
     {
         _wb.Sheets.Clear();
         foreach (var (instance, copy) in state.Sheets)
@@ -86,6 +88,8 @@ internal sealed class WorkbookChange : IUndoableAction
         }
         _wb.Pivots.Clear();
         _wb.Pivots.AddRange(state.Pivots);
+        _wb.Names.Clear();
+        _wb.Names.AddRange(state.Names);
         _wb.Engine.RecalculateAll();
         _refresh();
     }
