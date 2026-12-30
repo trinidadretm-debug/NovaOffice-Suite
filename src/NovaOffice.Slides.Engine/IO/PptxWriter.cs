@@ -158,7 +158,7 @@ public static class PptxWriter
                 layouts[layout] = part;
                 layoutIds.Add(new XElement(P + "sldLayoutId", new XAttribute("id", nextLayoutId++), new XAttribute(R + "id", master.GetIdOfPart(part))));
             }
-            Ns.Feed(master, MasterXml(presentation, layoutIds));
+            Ns.Feed(master, MasterXml(presentation, layoutIds, new SlideWriteContext(doc, master, presentation)));
 
             // Patrón de notas (necesario para guardar las notas del orador).
             var notesMaster = pres.AddNewPart<NotesMasterPart>();
@@ -216,7 +216,7 @@ public static class PptxWriter
 
     private sealed class SlideWriteContext
     {
-        public SlideWriteContext(PresentationDocument doc, SlidePart part, Presentation presentation)
+        public SlideWriteContext(PresentationDocument doc, OpenXmlPart part, Presentation presentation)
         {
             Doc = doc;
             Part = part;
@@ -224,7 +224,7 @@ public static class PptxWriter
         }
 
         public PresentationDocument Doc { get; }
-        public SlidePart Part { get; }
+        public OpenXmlPart Part { get; }
         public Presentation Presentation { get; }
         public SlideTheme Theme => Presentation.Theme;
         public Dictionary<byte[], string> Images { get; } = new(ReferenceEqualityComparer.Instance);
@@ -232,7 +232,8 @@ public static class PptxWriter
         public string ImageId(byte[] data, string contentType)
         {
             if (Images.TryGetValue(data, out var id)) return id;
-            var image = Part.AddImagePart(NormalizeImageType(contentType));
+            var type = NormalizeImageType(contentType);
+            var image = Part is SlideMasterPart master ? master.AddImagePart(type) : ((SlidePart)Part).AddImagePart(type);
             using (var s = new MemoryStream(data)) image.FeedData(s);
             id = Part.GetIdOfPart(image);
             Images[data] = id;
@@ -379,15 +380,64 @@ public static class PptxWriter
 
     private static ShapeElement Deco(ShapeGeometry g, double x, double y, double w, double h, string fill) => new()
     {
-        Geometry = g, X = x, Y = y, Width = w, Height = h, Fill = fill, Name = "Decoración del tema", Text = new TextBody(),
+        Geometry = g, X = x, Y = y, Width = w, Height = h, Fill = fill, Name = DecorationName, Text = new TextBody(),
     };
 
-    private static XElement MasterXml(Presentation presentation, List<XElement> layoutIds)
+    public const string DecorationName = "Decoración del tema";
+    private const string FooterName = "Pie de página", NumberName = "Número de diapositiva";
+
+    /// <summary>Lo que se dibuja detrás del contenido de una diapositiva: adorno del tema, dibujos del patrón, pie y número.</summary>
+    public static List<SlideElement> BackgroundElements(Slide slide, Presentation presentation)
+    {
+        var list = new List<SlideElement>();
+        if (!slide.HideMasterShapes)
+        {
+            list.AddRange(DecorationShapes(presentation.Theme, presentation.SlideWidth, presentation.SlideHeight));
+            if (!ReferenceEquals(slide, presentation.Master)) list.AddRange(presentation.Master.Elements);
+        }
+        list.AddRange(FooterShapes(presentation, slide, presentation.Slides.IndexOf(slide) + 1));
+        return list;
+    }
+
+    private static IEnumerable<ShapeElement> FooterShapes(Presentation presentation, Slide? slide, int number)
+    {
+        var (footer, width, height) = (presentation.Footer, presentation.SlideWidth, presentation.SlideHeight);
+        var all = slide is null; // el patrón y los diseños llevan siempre los dos marcadores
+        if (slide is not null && !footer.AppliesTo(slide)) yield break;
+        var right = width - (presentation.Theme.Decoration == ThemeDecoration.Corner ? 160 : 60);
+        ShapeElement Shape(string name, string text, double x, double w, TextAlign align)
+        {
+            var paragraph = TextParagraph.Of(text, align);
+            foreach (var run in paragraph.Runs) run.Size = 12;
+            return new ShapeElement { Name = name, X = x, Y = height - 42, Width = w, Height = 26, Text = new TextBody { Anchor = VerticalAnchor.Middle, Paragraphs = { paragraph } } };
+        }
+        if (all || footer.Text.Length > 0) yield return Shape(FooterName, footer.Text, 60, right - 160, TextAlign.Left);
+        if (all || footer.ShowNumber) yield return Shape(NumberName, number > 0 ? Ns.I(number) : "‹Nº›", right - 90, 90, TextAlign.Right);
+    }
+
+    private static XElement FooterXml(int id, ShapeElement shape)
+    {
+        var number = shape.Name == NumberName;
+        var text = string.Concat(shape.Text.Paragraphs[0].Runs.Select(r => r.Text));
+        var properties = new XElement(A + "rPr", new XAttribute("lang", "es-DO"), new XAttribute("sz", "1200"));
+        return new XElement(P + "sp",
+            new XElement(P + "nvSpPr",
+                new XElement(P + "cNvPr", new XAttribute("id", id), new XAttribute("name", shape.Name)),
+                new XElement(P + "cNvSpPr", new XElement(A + "spLocks", new XAttribute("noGrp", "1"))),
+                new XElement(P + "nvPr", new XElement(P + "ph", new XAttribute("type", number ? "sldNum" : "ftr"), new XAttribute("sz", "quarter"), new XAttribute("idx", number ? "12" : "11")))),
+            new XElement(P + "spPr", Ns.Xfrm(A, shape.X, shape.Y, shape.Width, shape.Height), new XElement(A + "prstGeom", new XAttribute("prst", "rect"), new XElement(A + "avLst"))),
+            new XElement(P + "txBody", new XElement(A + "bodyPr", new XAttribute("anchor", "ctr")),
+                new XElement(A + "lstStyle", new XElement(A + "lvl1pPr", new XAttribute("algn", number ? "r" : "l"), new XElement(A + "defRPr", new XAttribute("sz", "1200")))),
+                new XElement(A + "p", number
+                    ? new XElement(A + "fld", new XAttribute("id", "{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}"), new XAttribute("type", "slidenum"), properties, new XElement(A + "t", text))
+                    : text.Length > 0 ? new XElement(A + "r", properties, new XElement(A + "t", text)) : new XElement(A + "endParaRPr", new XAttribute("lang", "es-DO"), new XAttribute("sz", "1200")))));
+    }
+
+    private static XElement MasterXml(Presentation presentation, List<XElement> layoutIds, SlideWriteContext context)
     {
         var t = presentation.Theme;
         var tree = new XElement(P + "spTree", GroupProps(), EmptyGroupShapeProps());
         var id = 2;
-        var context = new SlideWriteContext(null!, null!, presentation);
         foreach (var deco in DecorationShapes(t, presentation.SlideWidth, presentation.SlideHeight))
         {
             deco.Id = id++;
@@ -395,6 +445,10 @@ public static class PptxWriter
         }
         foreach (var ph in SlideFactory.Placeholders(SlideLayout.TitleAndContent, presentation.SlideWidth, presentation.SlideHeight))
             tree.Add(PlaceholderShape(id++, ph, master: true));
+        foreach (var shape in FooterShapes(presentation, null, 0)) tree.Add(FooterXml(id++, shape));
+        var own = presentation.Master.Clone();
+        foreach (var element in own.AllElements()) element.Id = id++;
+        foreach (var element in own.Elements.Where(e => e is not MediaElement)) tree.Add(ElementXml(element, context));
 
         XElement Level(int lvl, double size, bool bullet) => new(A + $"lvl{lvl}pPr",
             new XAttribute("marL", Ns.I(bullet ? 285750L * lvl : 0)), new XAttribute("indent", bullet ? "-285750" : "0"), new XAttribute("algn", "l"),
@@ -427,6 +481,7 @@ public static class PptxWriter
         var id = 2;
         foreach (var ph in SlideFactory.Placeholders(layout, presentation.SlideWidth, presentation.SlideHeight))
             tree.Add(PlaceholderShape(id++, ph, master: false));
+        foreach (var shape in FooterShapes(presentation, null, 0)) tree.Add(FooterXml(id++, shape));
         return Ns.Root(P + "sldLayout", new XAttribute("type", Ns.LayoutType(layout)), new XAttribute("preserve", "1"),
             new XElement(P + "cSld", new XAttribute("name", name), tree),
             new XElement(P + "clrMapOvr", new XElement(A + "masterClrMapping")));
@@ -497,6 +552,8 @@ public static class PptxWriter
     {
         var tree = new XElement(P + "spTree", GroupProps(), EmptyGroupShapeProps());
         foreach (var element in slide.Elements) tree.Add(ElementXml(element, context));
+        var id = slide.AllElements().Select(e => e.Id).DefaultIfEmpty(1).Max() + 1;
+        foreach (var shape in FooterShapes(context.Presentation, slide, context.Presentation.Slides.IndexOf(slide) + 1)) tree.Add(FooterXml(id++, shape));
 
         var cSld = new XElement(P + "cSld");
         if (slide.Background is not null) cSld.Add(Background(slide.Background, null));
@@ -505,6 +562,7 @@ public static class PptxWriter
         var root = Ns.Root(P + "sld", cSld, new XElement(P + "clrMapOvr", new XElement(A + "masterClrMapping")));
         root.Add(new XAttribute(XNamespace.Xmlns + "p14", Ns.P14.NamespaceName));
         if (slide.Hidden) root.Add(new XAttribute("show", "0"));
+        if (slide.HideMasterShapes) root.Add(new XAttribute("showMasterSp", "0"));
         if (TransitionXml(slide.Transition) is { } transition) root.Add(transition);
         if (AnimationXml.Build(slide) is { } timing) root.Add(timing);
         return root;
@@ -689,9 +747,9 @@ public static class PptxWriter
         var media = context.Doc.CreateMediaDataPart(m.ContentType, m.Extension);
         using (var s = new MemoryStream(m.Data)) media.FeedData(s);
         string linkId = m.Kind == MediaKind.Video
-            ? context.Part.AddVideoReferenceRelationship(media).Id
-            : context.Part.AddAudioReferenceRelationship(media).Id;
-        var embedId = context.Part.AddMediaReferenceRelationship(media).Id;
+            ? ((SlidePart)context.Part).AddVideoReferenceRelationship(media).Id
+            : ((SlidePart)context.Part).AddAudioReferenceRelationship(media).Id;
+        var embedId = ((SlidePart)context.Part).AddMediaReferenceRelationship(media).Id;
         var poster = m.Poster.Length > 0 ? m.Poster : TinyPng;
         var imageId = context.ImageId(poster, m.Poster.Length > 0 ? m.PosterContentType : "image/png");
 

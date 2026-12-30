@@ -94,7 +94,7 @@ public sealed partial class SlidesViewModel : ObservableObject, ISlideEditorHost
     public ObservableCollection<SlideThumb> Thumbs { get; } = new();
     public ObservableCollection<AnimationItem> AnimationItems { get; } = new();
     public IReadOnlyList<ThemeCard> Themes { get; }
-    public Slide CurrentSlide => Presentation.Slides[Math.Clamp(CurrentIndex, 0, Presentation.Slides.Count - 1)];
+    public Slide CurrentSlide => IsMasterView ? Presentation.Master : Presentation.Slides[Math.Clamp(CurrentIndex, 0, Presentation.Slides.Count - 1)];
     public bool IsEditingText => Canvas.IsEditingText;
 
     public static IReadOnlyList<string> FontFamilies { get; } =
@@ -129,6 +129,8 @@ public sealed partial class SlidesViewModel : ObservableObject, ISlideEditorHost
     [ObservableProperty] private string _slideStatus = "";
     [ObservableProperty] private string _notesText = "";
     [ObservableProperty] private bool _isSorterView;
+    /// <summary>Editando el patrón: lo que se inserte sale en todas las diapositivas.</summary>
+    [ObservableProperty] private bool _isMasterView;
     [ObservableProperty] private bool _showNotes = true;
     [ObservableProperty] private bool _showAnimationPane;
     [ObservableProperty] private bool _usePresenterView = true;
@@ -138,6 +140,13 @@ public sealed partial class SlidesViewModel : ObservableObject, ISlideEditorHost
     {
         if (value < 0 || value >= Presentation.Slides.Count) return;
         CommitNotes();
+        // Ir a una diapositiva cierra el patrón; deshacer dentro del patrón no.
+        if (!_restoring) IsMasterView = false;
+        ShowCurrent();
+    }
+
+    private void ShowCurrent()
+    {
         Canvas.SetSlide(Presentation, CurrentSlide);
         _loadingState = true;
         NotesText = CurrentSlide.Notes;
@@ -158,7 +167,7 @@ public sealed partial class SlidesViewModel : ObservableObject, ISlideEditorHost
 
     private void UpdateStatus()
     {
-        SlideStatus = $"Diapositiva {CurrentIndex + 1} de {Presentation.Slides.Count}";
+        SlideStatus = IsMasterView ? "Patrón de diapositivas" : $"Diapositiva {CurrentIndex + 1} de {Presentation.Slides.Count}";
     }
 
     partial void OnIsSorterViewChanged(bool value)
@@ -185,20 +194,27 @@ public sealed partial class SlidesViewModel : ObservableObject, ISlideEditorHost
         AfterChange(structural: before.Slides.Count != Presentation.Slides.Count || !ReferenceEquals(before.Theme, Presentation.Theme) || before.SlideWidth != Presentation.SlideWidth);
     }
 
+    private bool _restoring;
+
     private void OnRestored(int index)
     {
         Canvas.EndTextEdit();
         RebuildThumbs();
         var target = Math.Clamp(index, 0, Presentation.Slides.Count - 1);
-        if (target == CurrentIndex) OnCurrentIndexChanged(target);
-        else CurrentIndex = target;
+        _restoring = true;
+        try
+        {
+            if (target == CurrentIndex) OnCurrentIndexChanged(target);
+            else CurrentIndex = target;
+        }
+        finally { _restoring = false; }
         OnPropertyChanged(nameof(ColorOptions));
         OnPropertyChanged(nameof(FillOptions));
     }
 
     private void AfterChange(bool structural)
     {
-        if (structural)
+        if (structural || IsMasterView)
         {
             RebuildThumbs();
             OnPropertyChanged(nameof(ColorOptions));
@@ -218,7 +234,7 @@ public sealed partial class SlidesViewModel : ObservableObject, ISlideEditorHost
         if (!Canvas.IsEditingText && NotesText == _notesCommitted) return Presentation;
         var copy = Presentation.Clone();
         Canvas.ApplyPendingText(copy, CurrentIndex);
-        if (CurrentIndex >= 0 && CurrentIndex < copy.Slides.Count) copy.Slides[CurrentIndex].Notes = NotesText;
+        if (!IsMasterView && CurrentIndex >= 0 && CurrentIndex < copy.Slides.Count) copy.Slides[CurrentIndex].Notes = NotesText;
         return copy;
     }
 
@@ -1280,6 +1296,11 @@ public sealed partial class SlidesViewModel : ObservableObject, ISlideEditorHost
     [RelayCommand]
     private void InsertMedia(string? kind)
     {
+        if (IsMasterView)
+        {
+            DialogBuilder.Info(Owner, "El patrón no admite video ni audio. Insértelo en una diapositiva.");
+            return;
+        }
         var video = kind != "audio";
         var dialog = new OpenFileDialog
         {
@@ -1341,7 +1362,7 @@ public sealed partial class SlidesViewModel : ObservableObject, ISlideEditorHost
             var sx = w / Presentation.SlideWidth;
             var sy = h / Presentation.SlideHeight;
             var s = Math.Min(sx, sy);
-            foreach (var slide in Presentation.Slides)
+            foreach (var slide in Presentation.Slides.Append(Presentation.Master))
             foreach (var e in slide.Elements)
             {
                 // Se escala uniformemente y se centra para no deformar imágenes ni texto.
@@ -1373,6 +1394,45 @@ public sealed partial class SlidesViewModel : ObservableObject, ISlideEditorHost
         }
         var slide = CurrentSlide;
         Commit("Fondo", () => slide.Background = option.Value is "bg1" ? null : option.Value);
+    }
+
+    // ─────────────────────────────── Patrón ───────────────────────────────
+
+    [RelayCommand]
+    private void ToggleMaster()
+    {
+        CommitPendingEdits();
+        IsSorterView = false;
+        IsMasterView = !IsMasterView;
+        ShowCurrent();
+    }
+
+    [RelayCommand]
+    private void ToggleMasterShapes()
+    {
+        if (IsMasterView) return;
+        Canvas.EndTextEdit();
+        var slide = CurrentSlide;
+        Commit("Gráficos de fondo", () => slide.HideMasterShapes = !slide.HideMasterShapes);
+    }
+
+    [RelayCommand]
+    private void EditFooter()
+    {
+        Canvas.EndTextEdit();
+        if (MasterDialogs.EditFooter(Owner, Presentation.Footer) is { } footer && footer != Presentation.Footer)
+        {
+            Commit("Pie de página", () => Presentation.Footer = footer);
+            RebuildThumbs();
+        }
+    }
+
+    [RelayCommand]
+    private void CustomizeTheme()
+    {
+        Canvas.EndTextEdit();
+        if (MasterDialogs.EditTheme(Owner, Presentation.Theme) is { } theme && theme != Presentation.Theme)
+            Commit("Personalizar tema", () => Presentation.Theme = theme);
     }
 
     [RelayCommand]

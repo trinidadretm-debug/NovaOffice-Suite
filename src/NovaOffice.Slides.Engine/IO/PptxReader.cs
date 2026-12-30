@@ -48,7 +48,11 @@ public static class PptxReader
         }
 
         var firstMaster = presPart.SlideMasterParts.FirstOrDefault();
-        if (firstMaster is not null) result.Theme = ReadTheme(firstMaster);
+        if (firstMaster is not null)
+        {
+            result.Theme = ReadTheme(firstMaster, result.SlideWidth, result.SlideHeight);
+            ReadMaster(firstMaster, result);
+        }
         try
         {
             result.Title = doc.PackageProperties.Title ?? "";
@@ -75,7 +79,55 @@ public static class PptxReader
             }
         }
         if (result.Slides.Count == 0) result.Slides.Add(SlideFactory.Create(result, SlideLayout.Title));
+        result.Footer = ReadFooter(presPart, result);
         return result;
+    }
+
+    /// <summary>Dibujos y textos fijos del patrón (los marcadores y el adorno del tema se generan aparte).</summary>
+    private static void ReadMaster(SlideMasterPart part, Presentation presentation)
+    {
+        try
+        {
+            var xml = Load(part);
+            var ctx = new SlideContext { Part = part, Theme = presentation.Theme, Layout = null, Master = xml };
+            if (xml.Element(P + "cSld")?.Element(P + "spTree") is not { } tree) return;
+            foreach (var child in ShapeChildren(tree))
+            {
+                if (child.Element(P + "nvSpPr")?.Element(P + "nvPr")?.Element(P + "ph") is not null || child.Element(P + "nvPicPr")?.Element(P + "nvPr")?.Element(P + "ph") is not null) continue;
+                if (ReadElement(child, ctx, null) is { } element && !IsDecoration(element) && element is not MediaElement) presentation.Master.Elements.Add(element);
+            }
+            presentation.Master.EnsureIds();
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+        {
+            // Un patrón dañado no impide abrir las diapositivas.
+        }
+    }
+
+    private static bool IsDecoration(SlideElement e) => e.Name == PptxWriter.DecorationName;
+
+    /// <summary>El pie es el mismo en toda la presentación: se toma de las diapositivas que lo llevan.</summary>
+    private static SlideFooter ReadFooter(PresentationPart presentationPart, Presentation presentation)
+    {
+        string? text = null;
+        bool number = false, onTitle = false;
+        foreach (var part in presentationPart.SlideParts)
+        {
+            var found = false;
+            foreach (var ph in Load(part).Descendants(P + "ph"))
+            {
+                var type = (string?)ph.Attribute("type");
+                if (type == "sldNum") number = found = true;
+                if (type != "ftr" || ph.Ancestors(P + "sp").FirstOrDefault() is not { } sp) continue;
+                var value = string.Concat(sp.Descendants(A + "t").Select(t => t.Value));
+                if (value.Length == 0) continue;
+                text ??= value;
+                found = true;
+            }
+            if (found && part.SlideLayoutPart is { } layout && (string?)Load(layout).Attribute("type") == "title") onTitle = true;
+        }
+        if (text is null && !number) return SlideFooter.None;
+        return new SlideFooter(text ?? "", number, !onTitle && presentation.Slides.Any(s => s.Layout == SlideLayout.Title));
     }
 
     private static XElement Load(OpenXmlPart part)
@@ -86,7 +138,7 @@ public static class PptxReader
 
     // ─────────────────────────────── Tema ───────────────────────────────
 
-    private static SlideTheme ReadTheme(SlideMasterPart master)
+    private static SlideTheme ReadTheme(SlideMasterPart master, double width, double height)
     {
         var masterXml = Load(master);
         var isDark = (string?)masterXml.Element(P + "clrMap")?.Attribute("bg1") == "dk1";
@@ -124,6 +176,15 @@ public static class PptxReader
             if (stops.Count >= 2) theme = theme with { BackgroundTo = theme.Resolve(stops[^1]) };
         }
 
+        // El adorno se reconoce por sus formas (llevan un nombre propio) comparándolas con las de cada tipo.
+        var decoration = masterXml.Descendants(P + "sp").Where(s => (string?)s.Descendants(P + "cNvPr").FirstOrDefault()?.Attribute("name") == PptxWriter.DecorationName)
+            .Select(s => XfrmOf(s.Element(P + "spPr")?.Element(A + "xfrm"))).FirstOrDefault();
+        if (decoration is { } d)
+            theme = theme with
+            {
+                Decoration = Enum.GetValues<ThemeDecoration>().FirstOrDefault(kind => PptxWriter.DecorationShapes(theme with { Decoration = kind }, width, height).FirstOrDefault() is { } first
+                    && Math.Abs(first.X - d.X) < 1 && Math.Abs(first.Y - d.Y) < 1 && Math.Abs(first.Width - d.W) < 1 && Math.Abs(first.Height - d.H) < 1),
+            };
         return SlideThemes.Match(theme) ?? theme;
     }
 
@@ -204,7 +265,7 @@ public static class PptxReader
 
     private sealed class SlideContext
     {
-        public required SlidePart Part { get; init; }
+        public required OpenXmlPart Part { get; init; }
         public required SlideTheme Theme { get; init; }
         public required XElement? Layout { get; init; }
         public required XElement? Master { get; init; }
@@ -223,6 +284,7 @@ public static class PptxReader
         {
             Layout = LayoutFrom((string?)layoutXml?.Attribute("type"), layoutXml),
             Hidden = (string?)xml.Attribute("show") is "0" or "false",
+            HideMasterShapes = (string?)xml.Attribute("showMasterSp") is "0" or "false" || (string?)layoutXml?.Attribute("showMasterSp") is "0" or "false",
         };
         var cSld = xml.Element(P + "cSld");
         var bg = cSld?.Element(P + "bg")?.Element(P + "bgPr");

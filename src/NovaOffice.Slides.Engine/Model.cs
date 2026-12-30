@@ -461,6 +461,8 @@ public sealed class Slide
     public string? Background { get; set; }
     public string Notes { get; set; } = "";
     public bool Hidden { get; set; }
+    /// <summary>No muestra los dibujos del patrón ni el adorno del tema en esta diapositiva.</summary>
+    public bool HideMasterShapes { get; set; }
     public SlideTransition Transition { get; set; } = new();
     /// <summary>Animaciones en orden de reproducción.</summary>
     public List<SlideAnimation> Animations { get; set; } = new();
@@ -472,6 +474,7 @@ public sealed class Slide
         Background = Background,
         Notes = Notes,
         Hidden = Hidden,
+        HideMasterShapes = HideMasterShapes,
         Transition = Transition.Clone(),
         Animations = Animations.Select(a => a.Clone()).ToList(),
     };
@@ -583,12 +586,23 @@ public sealed record SlideTheme
 }
 
 /// <summary>Presentación completa.</summary>
+/// <summary>Pie de página y número que llevan las diapositivas.</summary>
+public sealed record SlideFooter(string Text, bool ShowNumber, bool SkipTitle)
+{
+    public static readonly SlideFooter None = new("", false, false);
+
+    public bool AppliesTo(Slide slide) => !(SkipTitle && slide.Layout == SlideLayout.Title);
+}
+
 public sealed class Presentation
 {
     public double SlideWidth { get; set; } = 960;
     public double SlideHeight { get; set; } = 540;
     public SlideTheme Theme { get; set; } = SlideThemes.Nova;
     public List<Slide> Slides { get; set; } = new();
+    /// <summary>Patrón: sus elementos se dibujan detrás del contenido en todas las diapositivas.</summary>
+    public Slide Master { get; set; } = new() { Layout = SlideLayout.Blank };
+    public SlideFooter Footer { get; set; } = SlideFooter.None;
     public string Title { get; set; } = "";
     public string Author { get; set; } = "";
 
@@ -600,6 +614,8 @@ public sealed class Presentation
         SlideHeight = SlideHeight,
         Theme = Theme,
         Slides = Slides.Select(s => s.Clone()).ToList(),
+        Master = Master.Clone(),
+        Footer = Footer,
         Title = Title,
         Author = Author,
     };
@@ -611,6 +627,8 @@ public sealed class Presentation
         SlideHeight = copy.SlideHeight;
         Theme = copy.Theme;
         Slides = copy.Slides.Select(s => s.Clone()).ToList();
+        Master = copy.Master.Clone();
+        Footer = copy.Footer;
         Title = copy.Title;
         Author = copy.Author;
     }

@@ -99,8 +99,9 @@ public static class SlideRenderer
             SnapsToDevicePixels = false,
         };
         TextOptions.SetTextFormattingMode(canvas, TextFormattingMode.Ideal);
-        foreach (var deco in PptxWriter.DecorationShapes(theme, presentation.SlideWidth, presentation.SlideHeight))
-            canvas.Children.Add(ElementVisual(deco, theme, options));
+        // Los elementos del patrón no se registran en Visuals: no se editan ni se animan en la diapositiva.
+        foreach (var fixedElement in PptxWriter.BackgroundElements(slide, presentation))
+            canvas.Children.Add(ElementVisual(fixedElement, theme, new SlideRenderOptions()));
         foreach (var element in slide.Elements)
         {
             if (ReferenceEquals(element, options.Skip)) continue;

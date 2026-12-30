@@ -80,7 +80,9 @@ public static class SlideThemes
 
     /// <summary>Busca un tema integrado con el mismo nombre y colores (para reconocerlo al abrir un archivo).</summary>
     public static SlideTheme? Match(SlideTheme theme) => All.FirstOrDefault(t =>
-        t.Name == theme.Name && t.Dark1 == theme.Dark1 && t.Light1 == theme.Light1 && t.Accents.SequenceEqual(theme.Accents));
+        t.Name == theme.Name && t.Dark1 == theme.Dark1 && t.Light1 == theme.Light1 && t.Dark2 == theme.Dark2 && t.Light2 == theme.Light2
+        && t.IsDark == theme.IsDark && t.BackgroundTo == theme.BackgroundTo && t.MajorFont == theme.MajorFont && t.MinorFont == theme.MinorFont
+        && t.Decoration == theme.Decoration && t.Accents.SequenceEqual(theme.Accents));
 }
 
 /// <summary>Crea diapositivas con los marcadores de cada diseño.</summary>

@@ -354,6 +354,10 @@
                         </HeaderedContentControl>
                         <HeaderedContentControl Header="Personalizar" Style="{StaticResource R.Group}">
                             <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE790;" Content="Colores y&#x0a;fuentes" Command="{Binding CustomizeThemeCommand}"
+                                        ToolTip="Cambiar los colores, las fuentes, el fondo y el adorno del tema"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8FD;" Content="Pie y&#x0a;número" Command="{Binding EditFooterCommand}"
+                                        ToolTip="Pie de página y número de diapositiva"/>
                                 <Button Style="{StaticResource R.Large}" Tag="{StaticResource G.Size}" Content="Tamaño de&#x0a;diapositiva ▾" ui:RibbonProps.OpensMenu="True">
                                     <Button.ContextMenu>
                                         <ContextMenu>
@@ -367,6 +371,7 @@
                                         <ContextMenu>
                                             <MenuItem Header="Color de fondo" ItemsSource="{Binding ColorOptions}" ItemTemplate="{StaticResource ColorOptionTemplate}" ItemContainerStyle="{StaticResource BackgroundItem}"/>
                                             <MenuItem Header="Restablecer fondo" Command="{Binding ResetBackgroundCommand}"/>
+                                            <MenuItem Header="Mostrar u ocultar gráficos de fondo" Command="{Binding ToggleMasterShapesCommand}"/>
                                             <Separator/>
                                             <MenuItem Header="Más opciones (aplicar a todas)…" Command="{Binding BackgroundColorCommand}" CommandParameter="{x:Null}"/>
                                         </ContextMenu>
@@ -544,6 +549,8 @@
                                         ui:RibbonProps.IsActive="{Binding IsSorterView, Converter={StaticResource Eq}, ConverterParameter=False}"/>
                                 <Button Style="{StaticResource R.Large}" Tag="&#xE8A9;" Content="Clasificador de&#x0a;diapositivas" Command="{Binding SetViewCommand}" CommandParameter="sorter"
                                         ui:RibbonProps.IsActive="{Binding IsSorterView}"/>
+                                <Button Style="{StaticResource R.Large}" Tag="&#xE8A1;" Content="Patrón de&#x0a;diapositivas" Command="{Binding ToggleMasterCommand}"
+                                        ui:RibbonProps.IsActive="{Binding IsMasterView}" ToolTip="Lo que se ponga en el patrón (logotipo, líneas, textos) sale en todas las diapositivas. Pulse otra vez para volver."/>
                             </StackPanel>
                         </HeaderedContentControl>
                         <HeaderedContentControl Header="Mostrar" Style="{StaticResource R.Group}">

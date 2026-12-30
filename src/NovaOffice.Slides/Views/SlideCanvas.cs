@@ -209,7 +209,7 @@ public sealed class SlideCanvas : Grid
         if (_fit) ApplyFit();
     }
 
-    private int PptxDecorationCount() => _presentation is null ? 0 : Engine.IO.PptxWriter.DecorationShapes(_presentation.Theme, 960, 540).Count();
+    private int PptxDecorationCount() => _presentation is null || _slide is null ? 0 : Engine.IO.PptxWriter.BackgroundElements(_slide, _presentation).Count;
 
     public void SetZoom(double zoom)
     {
@@ -1060,7 +1060,7 @@ public sealed class SlideCanvas : Grid
     public void ApplyPendingText(Presentation copy, int slideIndex)
     {
         if (!IsEditingText || _editContext is null || slideIndex < 0 || slideIndex >= copy.Slides.Count) return;
-        var target = copy.Slides[slideIndex];
+        var target = _presentation is not null && ReferenceEquals(_slide, _presentation.Master) ? copy.Master : copy.Slides[slideIndex];
         if (_editShape is not null && target.AllElements().FirstOrDefault(e => e.Id == _editShape.Id) is ShapeElement s)
             s.Text = FlowConvert.Save(_editorModel.Document, _editShape.Text, _editContext);
         else if (_editTable is not null && target.AllElements().FirstOrDefault(e => e.Id == _editTable.Id) is TableElement t
