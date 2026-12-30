@@ -26,5 +26,6 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\PackageFuzz.cs" Link="Shared\PackageFuzz.cs" />
+    <Compile Include="..\Shared\ForeignFile.cs" Link="Shared\ForeignFile.cs" />
   </ItemGroup>
 </Project>

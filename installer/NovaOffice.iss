@@ -67,12 +67,15 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\shell\open\command";
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".docx"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".dotx"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".rtf";  ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".odt";  ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".txt";  ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".xlsx"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".xltx"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".csv";  ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".ods";  ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".pptx"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".potx"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".odp"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".pdf";  ValueData: ""
 
 ; Capacidades (Windows las muestra en "Aplicaciones predeterminadas" para elegir NovaOffice tipo por tipo)
@@ -83,12 +86,15 @@ Root: HKA; Subkey: "Software\{#AppKey}\Capabilities"; ValueType: string; ValueNa
 Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".docx"; ValueData: "NovaOffice.Document"
 Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".dotx"; ValueData: "NovaOffice.Document"
 Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".rtf";  ValueData: "NovaOffice.Document"
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".odt";  ValueData: "NovaOffice.Document"
 Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".txt";  ValueData: "NovaOffice.Document"
 Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".xlsx"; ValueData: "NovaOffice.Workbook"
 Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".xltx"; ValueData: "NovaOffice.Workbook"
 Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".csv";  ValueData: "NovaOffice.Workbook"
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ods";  ValueData: "NovaOffice.Workbook"
 Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pptx"; ValueData: "NovaOffice.Presentation"
 Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".potx"; ValueData: "NovaOffice.Presentation"
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".odp"; ValueData: "NovaOffice.Presentation"
 Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf";  ValueData: "NovaOffice.Pdf"
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppName}"; ValueData: "Software\{#AppKey}\Capabilities"; Flags: uninsdeletevalue
 
@@ -113,11 +119,14 @@ Root: HKA; Subkey: "Software\Classes\NovaOffice.Pdf\shell\open\command"; ValueTy
 Root: HKA; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "NovaOffice.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_docx
 Root: HKA; Subkey: "Software\Classes\.dotx\OpenWithProgids"; ValueType: string; ValueName: "NovaOffice.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_docx
 Root: HKA; Subkey: "Software\Classes\.rtf\OpenWithProgids";  ValueType: string; ValueName: "NovaOffice.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_docx
+Root: HKA; Subkey: "Software\Classes\.odt\OpenWithProgids";  ValueType: string; ValueName: "NovaOffice.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_docx
 Root: HKA; Subkey: "Software\Classes\.xlsx\OpenWithProgids"; ValueType: string; ValueName: "NovaOffice.Workbook"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_xlsx
 Root: HKA; Subkey: "Software\Classes\.xltx\OpenWithProgids"; ValueType: string; ValueName: "NovaOffice.Workbook"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_xlsx
 Root: HKA; Subkey: "Software\Classes\.csv\OpenWithProgids";  ValueType: string; ValueName: "NovaOffice.Workbook"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_xlsx
+Root: HKA; Subkey: "Software\Classes\.ods\OpenWithProgids";  ValueType: string; ValueName: "NovaOffice.Workbook"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_xlsx
 Root: HKA; Subkey: "Software\Classes\.pptx\OpenWithProgids"; ValueType: string; ValueName: "NovaOffice.Presentation"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_pptx
 Root: HKA; Subkey: "Software\Classes\.potx\OpenWithProgids"; ValueType: string; ValueName: "NovaOffice.Presentation"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_pptx
+Root: HKA; Subkey: "Software\Classes\.odp\OpenWithProgids"; ValueType: string; ValueName: "NovaOffice.Presentation"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_pptx
 Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids";  ValueType: string; ValueName: "NovaOffice.Pdf"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_pdf
 ; Predeterminado cuando la extensión no tiene ningún programa asignado todavía
 Root: HKA; Subkey: "Software\Classes\.docx"; ValueType: string; ValueName: ""; ValueData: "NovaOffice.Document"; Flags: createvalueifdoesntexist uninsclearvalue; Tasks: assoc_docx; Check: NoDefault('.docx')

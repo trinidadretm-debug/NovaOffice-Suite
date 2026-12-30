@@ -25,15 +25,15 @@ public static class KnownModules
 
     // Glifos de la fuente "Segoe Fluent Icons"/"Segoe MDL2 Assets" incluida en Windows 10/11.
     public static readonly ModuleDescriptor Writer = new(WriterId, "NovaWriter", "Procesador de textos",
-        "#2B579A", "Documento en blanco", "", new[] { ".docx", ".dotx", ".txt", ".rtf" },
+        "#2B579A", "Documento en blanco", "", new[] { ".docx", ".dotx", ".txt", ".rtf", ".odt" },
         "Documentos de Word (*.docx)|*.docx|Plantillas (*.dotx)|*.dotx|Texto (*.txt)|*.txt|Texto enriquecido (*.rtf)|*.rtf", 2);
 
     public static readonly ModuleDescriptor Calc = new(CalcId, "NovaCalc", "Hoja de cálculo",
-        "#217346", "Libro en blanco", "", new[] { ".xlsx", ".xltx", ".csv" },
+        "#217346", "Libro en blanco", "", new[] { ".xlsx", ".xltx", ".csv", ".ods" },
         "Libros de Excel (*.xlsx)|*.xlsx|Plantillas (*.xltx)|*.xltx|CSV (*.csv)|*.csv", 3);
 
     public static readonly ModuleDescriptor Slides = new(SlidesId, "NovaSlides", "Presentaciones",
-        "#C43E1C", "Presentación en blanco", "", new[] { ".pptx", ".potx" },
+        "#C43E1C", "Presentación en blanco", "", new[] { ".pptx", ".potx", ".odp" },
         "Presentaciones de PowerPoint (*.pptx)|*.pptx|Plantillas (*.potx)|*.potx", 4);
 
     public static readonly ModuleDescriptor Pdf = new(PdfId, "NovaPDF", "Editor de PDF",
@@ -49,7 +49,7 @@ public static class KnownModules
 
     public static string AllSupportedFilter =>
         "Todos los documentos compatibles|" + string.Join(';', All.SelectMany(m => m.Extensions).Select(e => "*" + e))
-        + "|" + string.Join('|', All.Select(m => m.FileFilter));
+        + "|" + string.Join('|', All.Select(m => m.FileFilter)) + "|OpenDocument de LibreOffice (*.odt, *.ods, *.odp)|*.odt;*.ods;*.odp";
 }
 
 /// <summary>

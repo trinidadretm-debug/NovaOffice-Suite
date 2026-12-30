@@ -40,7 +40,7 @@ public class MasterTests
         {
             var errors = new OpenXmlValidator(FileFormatVersions.Office2019).Validate(doc).Select(e => $"{e.Path?.XPath}: {e.Description}").ToList();
             Assert.True(errors.Count == 0, string.Join("\n", errors.Take(10)));
-            var ids = doc.PresentationPart!.SlideMasterParts.Single().SlideMaster.Descendants<DocumentFormat.OpenXml.Presentation.NonVisualDrawingProperties>().Select(x => x.Id!.Value).ToList();
+            var ids = doc.PresentationPart!.SlideMasterParts.Single().SlideMaster!.Descendants<DocumentFormat.OpenXml.Presentation.NonVisualDrawingProperties>().Select(x => x.Id!.Value).ToList();
             Assert.Equal(ids.Count, ids.Distinct().Count());
         }
 

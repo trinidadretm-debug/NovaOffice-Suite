@@ -228,7 +228,8 @@ public sealed class SlidesModule : IDocumentModule
     public async Task<IDocumentTab> OpenAsync(string path, CancellationToken cancellationToken)
     {
         var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
-        var presentation = await Task.Run(() => PptxReader.Read(bytes), cancellationToken);
+        var openDocument = Path.GetExtension(path).ToLowerInvariant() is ".odp" or ".otp";
+        var presentation = await Task.Run(() => openDocument ? OdpReader.Read(bytes) : PptxReader.Read(bytes), cancellationToken);
         if (Path.GetExtension(path).Equals(".potx", StringComparison.OrdinalIgnoreCase))
             return new SlidesDocument(presentation, null, _services, true, Path.GetFileNameWithoutExtension(path));
         return new SlidesDocument(presentation, path, _services);

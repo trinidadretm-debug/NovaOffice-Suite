@@ -146,6 +146,7 @@ public sealed class WriterDocument : IDocumentTab, IPdfExportable, IAssistantTar
     {
         ".txt" => PlainFormats.ReadText(bytes),
         ".rtf" => PlainFormats.ReadRtf(bytes),
+        ".odt" or ".ott" => OdtReader.Read(bytes),
         _ => DocxReader.Read(bytes),
     };
 }

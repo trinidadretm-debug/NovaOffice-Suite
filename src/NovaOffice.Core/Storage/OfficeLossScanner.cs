@@ -37,7 +37,7 @@ public static class OfficeLossScanner
             if (kind == 'x') ScanWorkbookPart(name, found);
             else if (name.StartsWith("ppt/comments/")) found.Add("comentarios");
             else if (name.StartsWith("word/charts/chart")) found.Add("gráficos");
-            else if (name.StartsWith("ppt/slidemasters/") && name.EndsWith(".xml") && ++masters > 1) found.Add("varios patrones de diapositivas");
+            else if (name.StartsWith("ppt/slidemasters/") && name.LastIndexOf('/') == 16 && name.EndsWith(".xml") && ++masters > 1) found.Add("varios patrones de diapositivas");
             if (!name.EndsWith(".xml") || name.Contains("/_rels/")) continue;
             try
             {

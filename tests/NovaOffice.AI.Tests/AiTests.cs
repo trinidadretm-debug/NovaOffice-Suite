@@ -276,4 +276,13 @@ public class TaskTests
         Assert.Contains("B14", Ai.LastUser(formula));
         Assert.Contains("SUMA", Ai.LastUser(formula));
     }
+
+    [Theory]
+    [InlineData("Ollama", "", "llama3.2", true)]
+    [InlineData("Ollama", "http://192.168.1.20:11434/v1", "llama3.2", false)]
+    [InlineData("Ollama", "", "gpt-oss:120b-cloud", false)]
+    [InlineData("OpenAI", "http://127.0.0.1:1234/v1", "local", true)]
+    [InlineData("Anthropic", "", "x", false)]
+    public void Solo_es_local_si_la_direccion_es_este_equipo(string provider, string endpoint, string model, bool local) =>
+        Assert.Equal(local, AiProviderPreset.StaysOnThisPc(provider, endpoint, model));
 }

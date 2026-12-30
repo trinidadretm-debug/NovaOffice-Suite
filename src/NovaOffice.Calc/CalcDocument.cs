@@ -201,6 +201,7 @@ public sealed class CalcDocument : IDocumentTab, IPdfExportable, IAssistantTarge
     public static Workbook Load(byte[] bytes, string extension) => extension.ToLowerInvariant() switch
     {
         ".csv" => Csv.Import(bytes),
+        ".ods" or ".ots" => OdsReader.Read(bytes),
         _ => XlsxReader.Read(bytes),
     };
 }

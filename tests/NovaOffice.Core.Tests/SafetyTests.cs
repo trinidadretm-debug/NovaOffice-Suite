@@ -11,6 +11,7 @@ using NovaOffice.Core.Versioning;
 
 namespace NovaOffice.Core.Tests;
 
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public class SafetyTests
 {
     [Fact]
